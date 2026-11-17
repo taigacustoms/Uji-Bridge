@@ -5,9 +5,10 @@ shop suite with GinkgoCut, Katagami, SumiRIP, Hanabi and ShokujoDX. The
 plan of the suite is `SUITE.md` and the milestones are `ROADMAP.md`, at the
 root of the suite folder (two folders up).
 
-> **Status:** 0.4.0: milestones U1 (customers, jobs and the job folder),
+> **Status:** 0.5.0: milestones U1 (customers, jobs and the job folder),
 > U2 (quotes), U3 (files and notes) and U4 (parts and sheets), with more
-> windows, file previews and repeat items. PayPal invoices (U5) come next.
+> windows, file previews, repeat items and the requests of the floor
+> programs. PayPal invoices (U5) come next.
 
 ## First start
 
@@ -119,6 +120,16 @@ windows are easy to tell apart on the taskbar.
   **Copy to Job**, **Move to Job**, Remove. Rename keeps the parts that use
   the file right.
 - **Use in Part** ticks the file as art of a part.
+
+## Requests from the floor
+
+The floor programs (GinkgoCutFL now; SumiFL, HanabiFL and ShokujoFL later)
+have a **Request** button: the operator asks for something ("Need more red
+vinyl", "Need a new blade", "Which size?"). The top bar shows **Requests
+(n)** in orange; click it to see them, type an answer if you want ("A new
+roll is on the shelf") and click **Done**. The operator sees the answer at
+the machine. A request about a part also sets the part to **Request** with
+its note on the Parts page; Problem notes show there too.
 
 ## Repeat items (reorders)
 

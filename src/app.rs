@@ -110,6 +110,9 @@ pub struct UjiApp {
     pub repeat: Option<crate::repeat::RepeatView>,
     pub repeat_form: Option<crate::repeat::RepeatForm>,
     pub file_form: Option<crate::job_files::FileForm>,
+    /// The requests from the floor programs.
+    pub requests: Vec<shop_job::requests::FloorRequest>,
+    pub requests_view: crate::requests::RequestsView,
     /// The title of the window now.
     title: String,
     ctx: egui::Context,
@@ -170,6 +173,8 @@ impl UjiApp {
             repeat: None,
             repeat_form: None,
             file_form: None,
+            requests: Vec::new(),
+            requests_view: Default::default(),
             title: String::new(),
             ctx,
         };
@@ -564,6 +569,7 @@ impl UjiApp {
             if let Some(c) = self.repeat.as_ref().map(|v| v.customer.clone()) {
                 crate::repeat::load(self, &c);
             }
+            crate::requests::load(self);
             // The open records: take the new copy if this computer has no
             // changes in them.
             if let Some(d) = &mut self.job
@@ -691,6 +697,9 @@ impl UjiApp {
                 {
                     let s = self.shop.clone().unwrap_or_default();
                     self.shop_draft = Some(crate::shop_settings::ShopDraft::new(s));
+                }
+                if self.server.is_some() {
+                    crate::requests::button(ui, self);
                 }
                 if let Some(s) = &self.server {
                     let root = s.root().display().to_string();
@@ -954,6 +963,7 @@ impl eframe::App for UjiApp {
         crate::shop_settings::window(&ctx, self);
         crate::repeat::window(&ctx, self);
         crate::job_files::window(&ctx, self);
+        crate::requests::window(&ctx, self);
         if self.show_settings {
             self.settings_window(&ctx);
         }

@@ -236,3 +236,35 @@ fn a_repeat_item_makes_the_next_order_in_one_step() {
     frames(&mut app, &ctx, 2);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn requests_from_the_floor_are_answered() {
+    let (mut app, ctx, root) = app_with_server("requests");
+    let c = app.create_customer(Customer::new("Ana")).unwrap();
+    let j = app.create_job(Job::new(&c.id, "Decals")).unwrap();
+    crate::parts::tests_add(&mut app, WorkType::Vinyl);
+    assert!(app.save_job());
+    let server = app.server.clone().unwrap();
+    let part = server.load_job(j.number).unwrap().parts[0].clone();
+    // The vinyl PC asks (as GinkgoCutFL does).
+    let floor = JobServer::open(&root).unwrap().with_name("Ana @ VINYL-PC");
+    floor
+        .request_part(j.number, &part, "GinkgoCutFL", "Need more red vinyl")
+        .unwrap();
+    crate::requests::load(&mut app);
+    assert_eq!(crate::requests::open_count(&app), 1);
+    app.requests_view.open = true;
+    app.job_view = JobView::Parts;
+    frames(&mut app, &ctx, 3);
+    assert_eq!(
+        app.parts.as_ref().unwrap().status[&1].state,
+        PartState::Request
+    );
+    let r = app.requests[0].clone();
+    crate::requests::tests_answer(&mut app, &r, "On the shelf by the door");
+    assert_eq!(crate::requests::open_count(&app), 0);
+    assert_eq!(floor.requests(false)[0].answer, "On the shelf by the door");
+    app.requests_view.show_done = true;
+    frames(&mut app, &ctx, 2);
+    let _ = std::fs::remove_dir_all(&root);
+}

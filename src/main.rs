@@ -18,6 +18,7 @@ mod preview;
 mod quote_pdf;
 mod quotes;
 mod repeat;
+mod requests;
 mod settings;
 mod setup;
 mod sheet_pdf;

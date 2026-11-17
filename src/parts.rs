@@ -30,6 +30,7 @@ pub fn state_color(s: PartState) -> egui::Color32 {
         PartState::InProduction => egui::Color32::from_rgb(82, 150, 242),
         PartState::Done => theme::OK,
         PartState::Problem => theme::LATE,
+        PartState::Request => crate::requests::ORANGE,
     }
 }
 
@@ -440,6 +441,13 @@ pub fn page(ui: &mut egui::Ui, app: &mut UjiApp, job: u32) {
                         );
                     }
 
+                    if !status.note.trim().is_empty() {
+                        ui.label(
+                            RichText::new(format!("{}  {}", ph::CHAT_CIRCLE_TEXT, status.note))
+                                .color(state_color(status.state))
+                                .strong(),
+                        );
+                    }
                     // The fields.
                     egui::Grid::new(("part_fields", n))
                         .num_columns(4)
