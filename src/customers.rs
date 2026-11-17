@@ -188,6 +188,23 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
                 )
                 .changed();
             ui.end_row();
+            ui.label("Sales tax");
+            ui.horizontal(|ui| {
+                changed |= ui
+                    .checkbox(&mut c.tax_exempt, "Tax exempt")
+                    .on_hover_text("New quotes for this customer have no sales tax.")
+                    .changed();
+                if c.tax_exempt {
+                    changed |= ui
+                        .add(
+                            egui::TextEdit::singleline(&mut c.tax_id)
+                                .hint_text("Exemption or resale certificate number")
+                                .desired_width(240.0),
+                        )
+                        .changed();
+                }
+            });
+            ui.end_row();
             ui.label("Notes");
             changed |= ui
                 .add(

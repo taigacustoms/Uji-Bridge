@@ -6,7 +6,7 @@ use shop_job::catalog::Show;
 use shop_job::text::{date_text, parse_date};
 use shop_job::{Job, JobStatus};
 
-use crate::app::UjiApp;
+use crate::app::{JobView, UjiApp};
 use crate::list::{self, Row, Span};
 use crate::theme;
 
@@ -191,171 +191,198 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
                 });
             });
     }
-    ui.add_space(8.0);
+    let number = d.job.number;
+    let quote_count = app
+        .quotes
+        .as_ref()
+        .filter(|v| v.job == number)
+        .map(|v| v.list.len());
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.selectable_value(
+            &mut app.job_view,
+            JobView::Details,
+            RichText::new(format!("{}  Details", ph::NOTE_PENCIL)).size(15.0),
+        );
+        let quotes = match quote_count {
+            Some(n) if n > 0 => format!("{}  Quotes ({n})", ph::RECEIPT),
+            _ => format!("{}  Quotes", ph::RECEIPT),
+        };
+        ui.selectable_value(
+            &mut app.job_view,
+            JobView::Quotes,
+            RichText::new(quotes).size(15.0),
+        );
+    });
+    ui.separator();
+    let view = app.job_view;
+    if view == JobView::Details {
+        let mut changed = false;
+        egui::Grid::new("job_fields")
+            .num_columns(2)
+            .spacing([12.0, 10.0])
+            .min_col_width(80.0)
+            .show(ui, |ui| {
+                ui.label("Customer");
+                ui.horizontal(|ui| {
+                    match catalog.customer(&d.job.customer) {
+                        Some(c) => {
+                            ui.label(RichText::new(c.display_name()).strong());
+                            let contact = c.contact();
+                            if !contact.is_empty() {
+                                ui.label(RichText::new(contact).weak());
+                            }
+                            if ui
+                                .small_button("Open")
+                                .on_hover_text("Open this customer.")
+                                .clicked()
+                            {
+                                go_customer = Some(c.id.clone());
+                            }
+                        }
+                        None if d.job.customer.is_empty() => {
+                            ui.label(RichText::new("No customer").weak());
+                        }
+                        None => {
+                            ui.label(
+                                RichText::new(format!("{} (not found)", d.job.customer))
+                                    .color(theme::LATE),
+                            );
+                        }
+                    }
+                    if ui.small_button("Change…").clicked() {
+                        pick_customer = true;
+                    }
+                });
+                ui.end_row();
 
-    let mut changed = false;
-    egui::Grid::new("job_fields")
-        .num_columns(2)
-        .spacing([12.0, 10.0])
-        .min_col_width(80.0)
-        .show(ui, |ui| {
-            ui.label("Customer");
-            ui.horizontal(|ui| {
-                match catalog.customer(&d.job.customer) {
-                    Some(c) => {
-                        ui.label(RichText::new(c.display_name()).strong());
-                        let contact = c.contact();
-                        if !contact.is_empty() {
-                            ui.label(RichText::new(contact).weak());
-                        }
-                        if ui
-                            .small_button("Open")
-                            .on_hover_text("Open this customer.")
-                            .clicked()
-                        {
-                            go_customer = Some(c.id.clone());
+                ui.label("Title");
+                changed |= ui
+                    .add(
+                        egui::TextEdit::singleline(&mut d.job.title)
+                            .hint_text("For example: Team shirts, front and back")
+                            .desired_width(f32::INFINITY),
+                    )
+                    .changed();
+                ui.end_row();
+
+                ui.label("Status");
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("job_status")
+                        .selected_text(d.job.status.name())
+                        .show_ui(ui, |ui| {
+                            for s in JobStatus::ALL {
+                                changed |= ui
+                                    .selectable_value(&mut d.job.status, s, s.name())
+                                    .changed();
+                            }
+                        });
+                    ui.add_space(12.0);
+                    changed |= ui
+                        .checkbox(&mut d.job.rush, format!("{} Rush", ph::LIGHTNING))
+                        .on_hover_text("A rush job shows at the top of the job list.")
+                        .changed();
+                });
+                ui.end_row();
+
+                ui.label("Due");
+                ui.horizontal(|ui| {
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut d.due_text)
+                            .hint_text("11/20, fri, +3, +2w")
+                            .desired_width(120.0),
+                    );
+                    let mut quick = None;
+                    if r.changed() {
+                        let t = d.due_text.trim();
+                        if t.is_empty() {
+                            d.job.due = None;
+                            changed = true;
+                        } else if let Some(day) = parse_date(t, today) {
+                            d.job.due = Some(day);
+                            changed = true;
                         }
                     }
-                    None if d.job.customer.is_empty() => {
-                        ui.label(RichText::new("No customer").weak());
-                    }
-                    None => {
+                    let valid =
+                        d.due_text.trim().is_empty() || parse_date(&d.due_text, today).is_some();
+                    if !valid {
+                        ui.label(RichText::new("Not a date").color(theme::LATE));
+                    } else if let Some(day) = d.job.due {
+                        let days = (day - today).num_days();
+                        let when = match days {
+                            0 => "today".to_string(),
+                            1 => "tomorrow".to_string(),
+                            n if n < 0 => format!("{} days ago", -n),
+                            n => format!("in {n} days"),
+                        };
                         ui.label(
-                            RichText::new(format!("{} (not found)", d.job.customer))
-                                .color(theme::LATE),
+                            RichText::new(format!("{}  ({when})", date_text(day, today))).weak(),
                         );
                     }
-                }
-                if ui.small_button("Change…").clicked() {
-                    pick_customer = true;
-                }
-            });
-            ui.end_row();
-
-            ui.label("Title");
-            changed |= ui
-                .add(
-                    egui::TextEdit::singleline(&mut d.job.title)
-                        .hint_text("For example: Team shirts, front and back")
-                        .desired_width(f32::INFINITY),
-                )
-                .changed();
-            ui.end_row();
-
-            ui.label("Status");
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("job_status")
-                    .selected_text(d.job.status.name())
-                    .show_ui(ui, |ui| {
-                        for s in JobStatus::ALL {
-                            changed |= ui
-                                .selectable_value(&mut d.job.status, s, s.name())
-                                .changed();
-                        }
-                    });
-                ui.add_space(12.0);
-                changed |= ui
-                    .checkbox(&mut d.job.rush, format!("{} Rush", ph::LIGHTNING))
-                    .on_hover_text("A rush job shows at the top of the job list.")
-                    .changed();
-            });
-            ui.end_row();
-
-            ui.label("Due");
-            ui.horizontal(|ui| {
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut d.due_text)
-                        .hint_text("11/20, fri, +3, +2w")
-                        .desired_width(120.0),
-                );
-                let mut quick = None;
-                if r.changed() {
-                    let t = d.due_text.trim();
-                    if t.is_empty() {
-                        d.job.due = None;
-                        changed = true;
-                    } else if let Some(day) = parse_date(t, today) {
-                        d.job.due = Some(day);
+                    if ui.small_button("Today").clicked() {
+                        quick = Some(Some(today));
+                    }
+                    if ui.small_button("+1 Week").clicked() {
+                        quick = Some(Some(d.job.due.unwrap_or(today) + chrono::Days::new(7)));
+                    }
+                    if ui.small_button("Clear").clicked() {
+                        quick = Some(None);
+                    }
+                    if let Some(q) = quick {
+                        d.job.due = q;
+                        d.due_text = q
+                            .map(|x| x.format("%Y-%m-%d").to_string())
+                            .unwrap_or_default();
                         changed = true;
                     }
-                }
-                let valid =
-                    d.due_text.trim().is_empty() || parse_date(&d.due_text, today).is_some();
-                if !valid {
-                    ui.label(RichText::new("Not a date").color(theme::LATE));
-                } else if let Some(day) = d.job.due {
-                    let days = (day - today).num_days();
-                    let when = match days {
-                        0 => "today".to_string(),
-                        1 => "tomorrow".to_string(),
-                        n if n < 0 => format!("{} days ago", -n),
-                        n => format!("in {n} days"),
-                    };
-                    ui.label(RichText::new(format!("{}  ({when})", date_text(day, today))).weak());
-                }
-                if ui.small_button("Today").clicked() {
-                    quick = Some(Some(today));
-                }
-                if ui.small_button("+1 Week").clicked() {
-                    quick = Some(Some(d.job.due.unwrap_or(today) + chrono::Days::new(7)));
-                }
-                if ui.small_button("Clear").clicked() {
-                    quick = Some(None);
-                }
-                if let Some(q) = quick {
-                    d.job.due = q;
-                    d.due_text = q
-                        .map(|x| x.format("%Y-%m-%d").to_string())
-                        .unwrap_or_default();
-                    changed = true;
-                }
+                });
+                ui.end_row();
             });
-            ui.end_row();
-        });
 
-    ui.add_space(10.0);
-    ui.label("Notes");
-    changed |= ui
-        .add(
-            egui::TextEdit::multiline(&mut d.job.notes)
-                .hint_text("Sizes, colors, placement, what the customer said…")
-                .desired_rows(10)
-                .desired_width(f32::INFINITY),
-        )
-        .changed();
-    if changed {
-        d.dirty = true;
-    }
+        ui.add_space(10.0);
+        ui.label("Notes");
+        changed |= ui
+            .add(
+                egui::TextEdit::multiline(&mut d.job.notes)
+                    .hint_text("Sizes, colors, placement, what the customer said…")
+                    .desired_rows(10)
+                    .desired_width(f32::INFINITY),
+            )
+            .changed();
+        if changed {
+            d.dirty = true;
+        }
 
-    ui.add_space(10.0);
-    ui.separator();
-    let st = &d.job.stamp;
-    let local = |t: chrono::DateTime<chrono::Utc>| {
-        t.with_timezone(&chrono::Local)
-            .format("%b %-d %Y %H:%M")
-            .to_string()
-    };
-    ui.label(
-        RichText::new(format!(
-            "Made {} · saved {} by {} · revision {}",
-            local(st.created),
-            local(st.updated),
-            if st.updated_by.is_empty() {
-                "?"
-            } else {
-                &st.updated_by
-            },
-            st.revision
-        ))
-        .weak()
-        .small(),
-    );
-    if let Some(f) = &server_folder {
+        ui.add_space(10.0);
+        ui.separator();
+        let st = &d.job.stamp;
+        let local = |t: chrono::DateTime<chrono::Utc>| {
+            t.with_timezone(&chrono::Local)
+                .format("%b %-d %Y %H:%M")
+                .to_string()
+        };
         ui.label(
-            RichText::new(format!("Folder: {}", f.display()))
-                .weak()
-                .small(),
+            RichText::new(format!(
+                "Made {} · saved {} by {} · revision {}",
+                local(st.created),
+                local(st.updated),
+                if st.updated_by.is_empty() {
+                    "?"
+                } else {
+                    &st.updated_by
+                },
+                st.revision
+            ))
+            .weak()
+            .small(),
         );
+        if let Some(f) = &server_folder {
+            ui.label(
+                RichText::new(format!("Folder: {}", f.display()))
+                    .weak()
+                    .small(),
+            );
+        }
     }
 
     if pick_customer {
@@ -373,5 +400,8 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
     }
     if open_folder && let Some(f) = server_folder {
         app.open_folder(f);
+    }
+    if view == JobView::Quotes && app.job.is_some() {
+        crate::quotes::show(ui, app, number);
     }
 }

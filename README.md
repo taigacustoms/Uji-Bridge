@@ -5,8 +5,8 @@ shop suite with GinkgoCut, Katagami, SumiRIP, Hanabi and ShokujoDX. The
 plan of the suite is `SUITE.md` and the milestones are `ROADMAP.md`, at the
 root of the suite folder (two folders up).
 
-> **Status:** 0.1.0, milestone U1 (customers, jobs and the job folder).
-> Quotes (U2), files and art (U3), parts and sheets (U4) and PayPal
+> **Status:** 0.2.0: milestones U1 (customers, jobs and the job folder)
+> and U2 (quotes). Files and art (U3), parts and sheets (U4) and PayPal
 > invoices (U5) come next.
 
 ## First start
@@ -38,8 +38,45 @@ with the NAS backups.
   warning.
 - **Open Folder:** the folder of the job on the NAS, for its art and files.
 
-Keys: Ctrl+N new job, Ctrl+Shift+N new customer, Ctrl+S save, Ctrl+F
-search, F5 read the server again.
+## Quotes (U2)
+
+- **Shop Settings** (top right; on the job server, so all computers share
+  them): shop name, address, phone, email, website and the **logo** (PNG);
+  labor rate, markup on materials, minimum order, rush %, deposit %, how
+  long a quote is valid, **sales tax** (9.25% for Salina, KS 67401: check
+  the shop address with the Kansas Department of Revenue rate lookup) and
+  the terms; a **price list** of things you sell often; the **email**
+  account.
+- **A job's Quotes page:** lines with a work type, a description, quantity,
+  unit price, materials (the markup is added), labor hours (at the labor
+  rate) and tax on or off. Rush and tax exempt (customers can be marked tax
+  exempt with their certificate number). The totals show the minimum
+  charge, rush, tax, total and the deposit.
+- **Versions:** a sent quote is locked; **New Version** makes v2 from it.
+  Each quote keeps the rates it was made with.
+- **Open PDF:** the PDF for the customer (logo, lines with their prices
+  only, totals, deposit, message and terms), saved in the job folder as
+  `quotes\Q1042-v1.pdf`.
+- **Send…:** emails the PDF from the shop's address and marks the quote
+  Sent. **Mark Sent** if you gave it another way. **Accepted** makes a job
+  in Quote status Approved; **Declined** records the answer.
+
+### Email setup (once on each computer)
+
+1. In the Google account that sends quotes (for example `invoicing@` the
+   shop domain), turn on 2-Step Verification.
+2. Make an app password at <https://myaccount.google.com/apppasswords>.
+3. In Uji-Bridge: Shop Settings > Email. Type the address, paste the app
+   password, click **Save Password**, then **Send Test**.
+
+The password is saved in Windows Credential Manager on that computer only,
+never on the NAS.
+
+Keys: Ctrl+N new job, Ctrl+Shift+N new customer, Ctrl+S save (the job, the
+customer or the quote), Ctrl+F search, F5 read the server again.
+
+Start options: `--server <folder>`, `--job <number>`, `--quotes`,
+`--shop-settings` (open a job, its quotes or Shop Settings at the start).
 
 ## Build
 

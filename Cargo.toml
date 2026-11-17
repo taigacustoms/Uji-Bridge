@@ -1,7 +1,7 @@
 [package]
 name = "uji-bridge"
 description = "Uji-Bridge: jobs, customers and quotes of the print shop suite."
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
@@ -22,6 +22,12 @@ serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rfd = "0.17"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Quote PDFs: the logo picture, compressed.
+flate2 = "1"
+# Quotes by email (SMTP with TLS from Windows), and the password in
+# Windows Credential Manager.
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "native-tls", "hostname"] }
+keyring = { version = "3", features = ["windows-native"] }
 
 [build-dependencies]
 winresource = "0.1"

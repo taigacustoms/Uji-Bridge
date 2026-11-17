@@ -13,6 +13,21 @@ use crate::settings::{self, Settings};
 use crate::sync::{Msg, Sync};
 use crate::theme;
 
+/// What to open at the start (from the command line).
+#[derive(Debug, Clone, Default)]
+pub struct Start {
+    pub job: Option<u32>,
+    pub quotes: bool,
+    pub shop_settings: bool,
+}
+
+/// The page of the open job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobView {
+    Details,
+    Quotes,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Jobs,
@@ -74,16 +89,33 @@ pub struct UjiApp {
     pub conflict: Option<String>,
     /// Put the focus in the search field on the next frame.
     pub focus_search: bool,
+    /// Done when the first records arrive.
+    start: Option<Start>,
+    pub job_view: JobView,
+    /// The shop settings of the server (prices, tax, email).
+    pub shop: Option<shop_job::ShopSettings>,
+    /// The shop logo (PNG bytes) and its texture for the settings window.
+    pub logo: Option<Vec<u8>>,
+    pub logo_texture: Option<egui::TextureHandle>,
+    pub quotes: Option<crate::quotes::QuoteView>,
+    pub send: Option<crate::quotes::SendForm>,
+    pub shop_draft: Option<crate::shop_settings::ShopDraft>,
     ctx: egui::Context,
 }
 
 impl UjiApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, server_arg: Option<PathBuf>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        server_arg: Option<PathBuf>,
+        start: Start,
+    ) -> Self {
         let mut settings = settings::load();
         if let Some(p) = server_arg {
             settings.server = p.to_string_lossy().to_string();
         }
-        Self::with_context(cc.egui_ctx.clone(), settings)
+        let mut app = Self::with_context(cc.egui_ctx.clone(), settings);
+        app.start = Some(start);
+        app
     }
 
     pub fn with_context(ctx: egui::Context, settings: Settings) -> Self {
@@ -113,6 +145,14 @@ impl UjiApp {
             note: None,
             conflict: None,
             focus_search: false,
+            start: None,
+            job_view: JobView::Details,
+            shop: None,
+            logo: None,
+            logo_texture: None,
+            quotes: None,
+            send: None,
+            shop_draft: None,
             ctx,
         };
         let path = app.settings.server.trim().to_string();
@@ -139,6 +179,8 @@ impl UjiApp {
         self.sync = Some(Sync::start(server.clone(), self.ctx.clone()));
         self.online = true;
         self.server = Some(server);
+        self.quotes = None;
+        crate::shop_settings::load(self);
     }
 
     pub fn disconnect(&mut self) {
@@ -148,6 +190,9 @@ impl UjiApp {
         self.catalog = Catalog::default();
         self.job = None;
         self.customer = None;
+        self.quotes = None;
+        self.shop = None;
+        self.shop_draft = None;
         self.setup = crate::setup::SetupForm::new(&self.settings.server);
     }
 
@@ -181,6 +226,9 @@ impl UjiApp {
 
     /// Opens a job in the editor (saves the open one first).
     pub fn open_job(&mut self, number: u32) {
+        if !crate::quotes::save(self) {
+            return;
+        }
         if self.job.as_ref().is_some_and(|d| d.job.number == number) {
             return;
         }
@@ -276,7 +324,8 @@ impl UjiApp {
     }
 
     pub fn save_drafts(&mut self) -> bool {
-        let a = self.save_job();
+        let q = crate::quotes::save(self);
+        let a = self.save_job() && q;
         let b = self.save_customer();
         a && b
     }
@@ -294,6 +343,7 @@ impl UjiApp {
                 self.catalog.jobs.insert(n, j.clone());
                 self.job = Some(JobDraft::new(j));
                 self.conflict = None;
+                crate::quotes::load(self, n);
             }
             Err(e) => self.error(e.to_string()),
         }
@@ -402,6 +452,26 @@ impl UjiApp {
         if let Some(c) = latest {
             self.catalog = *c;
             self.last_update = Some(Instant::now());
+            if let Some(st) = self.start.take() {
+                if let Some(n) = st.job {
+                    self.go_to_job(n);
+                    if st.quotes {
+                        self.job_view = JobView::Quotes;
+                    }
+                }
+                if st.shop_settings {
+                    let s = self.shop.clone().unwrap_or_default();
+                    self.shop_draft = Some(crate::shop_settings::ShopDraft::new(s));
+                }
+            }
+            // The quotes of the open job and the shop settings may have
+            // changed on another computer.
+            if let Some(n) = self.quotes.as_ref().filter(|v| !v.dirty).map(|v| v.job) {
+                crate::quotes::load(self, n);
+            }
+            if self.shop_draft.is_none() {
+                crate::shop_settings::load(self);
+            }
             // The open records: take the new copy if this computer has no
             // changes in them.
             if let Some(d) = &mut self.job
@@ -500,8 +570,22 @@ impl UjiApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(ph::GEAR).on_hover_text("Settings").clicked() {
+                if ui
+                    .button(ph::GEAR)
+                    .on_hover_text("Settings of this computer")
+                    .clicked()
+                {
                     self.show_settings = !self.show_settings;
+                }
+                if self.server.is_some()
+                    && ui
+                        .button(format!("{}  Shop Settings", ph::STOREFRONT))
+                        .on_hover_text("Prices, tax, the logo and the email account of the shop.")
+                        .clicked()
+                    && self.shop_draft.is_none()
+                {
+                    let s = self.shop.clone().unwrap_or_default();
+                    self.shop_draft = Some(crate::shop_settings::ShopDraft::new(s));
                 }
                 if let Some(s) = &self.server {
                     let root = s.root().display().to_string();
@@ -517,7 +601,13 @@ impl UjiApp {
                             "{root} cannot be reached. Changes cannot be saved until it is back."
                         ));
                     }
-                    let shop = s.info().shop_name.trim();
+                    // The name in Shop Settings, else the name of the server.
+                    let shop = self
+                        .shop
+                        .as_ref()
+                        .map(|x| x.shop_name.trim().to_string())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| s.info().shop_name.trim().to_string());
                     if !shop.is_empty() {
                         ui.label(RichText::new(shop).weak());
                     }
@@ -670,6 +760,8 @@ impl eframe::App for UjiApp {
             }
         }
         crate::forms::show(&ctx, self);
+        crate::quotes::send_window(&ctx, self);
+        crate::shop_settings::window(&ctx, self);
         if self.show_settings {
             self.settings_window(&ctx);
         }
@@ -747,6 +839,61 @@ mod tests {
         frames(&mut app, &ctx, 2);
         app.show_settings = true;
         frames(&mut app, &ctx, 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn quotes_draw_save_make_a_pdf_and_accept() {
+        let ctx = egui::Context::default();
+        let root = temp_folder("quotes");
+        let mut app = UjiApp::with_context(ctx.clone(), Settings::default());
+        app.connect(JobServer::create(&root, ServerInfo::default()).unwrap());
+        assert_eq!(app.shop.as_ref().unwrap().tax_rate, 9.25);
+        let c = app.create_customer(Customer::new("Ana Ruiz")).unwrap();
+        let j = app.create_job(Job::new(&c.id, "Team shirts")).unwrap();
+        app.job_view = JobView::Quotes;
+        frames(&mut app, &ctx, 2);
+        assert!(app.quotes.as_ref().unwrap().list.is_empty());
+
+        // A quote with a line.
+        crate::quotes::tests_new_quote(&mut app, j.number);
+        let v = app.quotes.as_mut().unwrap();
+        assert_eq!(v.list.len(), 1);
+        v.list[0].lines.push(shop_job::QuoteLine {
+            description: "Names and numbers".into(),
+            quantity: 24.0,
+            unit_price: 8.0,
+            ..Default::default()
+        });
+        v.dirty = true;
+        frames(&mut app, &ctx, 3);
+        assert!(crate::quotes::save(&mut app));
+        let server = app.server.clone().unwrap();
+        assert_eq!(server.load_quotes(j.number).unwrap()[0].lines.len(), 1);
+
+        // The PDF, then Accepted: the job becomes Approved.
+        let pdf = crate::quotes::tests_make_pdf(&mut app).unwrap();
+        assert!(pdf.is_file());
+        crate::quotes::tests_accept(&mut app);
+        assert_eq!(
+            server.load_quotes(j.number).unwrap()[0].status,
+            shop_job::QuoteStatus::Accepted
+        );
+        assert_eq!(
+            server.load_job(j.number).unwrap().status,
+            shop_job::JobStatus::Approved
+        );
+        frames(&mut app, &ctx, 2);
+
+        // The other windows draw.
+        crate::quotes::tests_open_send(&mut app);
+        frames(&mut app, &ctx, 2);
+        app.send = None;
+        app.shop_draft = Some(crate::shop_settings::ShopDraft::new(
+            app.shop.clone().unwrap(),
+        ));
+        frames(&mut app, &ctx, 2);
+        crate::shop_settings::tests_show_every_page(&mut app, |app| frames(app, &ctx, 2));
         let _ = std::fs::remove_dir_all(&root);
     }
 
