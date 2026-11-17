@@ -17,7 +17,7 @@ use crate::theme;
 #[derive(Debug, Clone, Default)]
 pub struct Start {
     pub job: Option<u32>,
-    pub quotes: bool,
+    pub page: Option<JobView>,
     pub shop_settings: bool,
 }
 
@@ -26,6 +26,8 @@ pub struct Start {
 pub enum JobView {
     Details,
     Quotes,
+    Files,
+    Notes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +100,7 @@ pub struct UjiApp {
     pub logo: Option<Vec<u8>>,
     pub logo_texture: Option<egui::TextureHandle>,
     pub quotes: Option<crate::quotes::QuoteView>,
+    pub job_files: Option<crate::job_files::FilesView>,
     pub send: Option<crate::quotes::SendForm>,
     pub shop_draft: Option<crate::shop_settings::ShopDraft>,
     ctx: egui::Context,
@@ -151,6 +154,7 @@ impl UjiApp {
             logo: None,
             logo_texture: None,
             quotes: None,
+            job_files: None,
             send: None,
             shop_draft: None,
             ctx,
@@ -180,6 +184,7 @@ impl UjiApp {
         self.online = true;
         self.server = Some(server);
         self.quotes = None;
+        self.job_files = None;
         crate::shop_settings::load(self);
     }
 
@@ -191,6 +196,7 @@ impl UjiApp {
         self.job = None;
         self.customer = None;
         self.quotes = None;
+        self.job_files = None;
         self.shop = None;
         self.shop_draft = None;
         self.setup = crate::setup::SetupForm::new(&self.settings.server);
@@ -455,8 +461,8 @@ impl UjiApp {
             if let Some(st) = self.start.take() {
                 if let Some(n) = st.job {
                     self.go_to_job(n);
-                    if st.quotes {
-                        self.job_view = JobView::Quotes;
+                    if let Some(p) = st.page {
+                        self.job_view = p;
                     }
                 }
                 if st.shop_settings {
@@ -471,6 +477,9 @@ impl UjiApp {
             }
             if self.shop_draft.is_none() {
                 crate::shop_settings::load(self);
+            }
+            if let Some(n) = self.job_files.as_ref().map(|v| v.job) {
+                crate::job_files::load(self, n);
             }
             // The open records: take the new copy if this computer has no
             // changes in them.
@@ -742,6 +751,18 @@ impl eframe::App for UjiApp {
         if ctx.input(|i| i.viewport().close_requested()) && !self.save_drafts() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        // Files dropped on the window go into the open job.
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
+        });
+        if !dropped.is_empty() && self.server.is_some() {
+            crate::job_files::add(self, dropped);
+        }
         self.shortcuts(&ctx);
 
         egui::Panel::top("top_bar")
@@ -758,6 +779,29 @@ impl eframe::App for UjiApp {
                 Tab::Jobs => crate::jobs::show(ui, self),
                 Tab::Customers => crate::customers::show(ui, self),
             }
+        }
+        if self.server.is_some() && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            let text = match &self.job {
+                Some(d) => format!(
+                    "{}  Drop to add the files to job {}",
+                    ph::UPLOAD_SIMPLE,
+                    d.job.number
+                ),
+                None => format!("{}  Open a job first", ph::WARNING),
+            };
+            let screen = ctx.content_rect();
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("drop"),
+            ));
+            painter.rect_filled(screen, 0.0, egui::Color32::from_black_alpha(170));
+            painter.text(
+                screen.center(),
+                egui::Align2::CENTER_CENTER,
+                text,
+                egui::FontId::proportional(26.0),
+                egui::Color32::WHITE,
+            );
         }
         crate::forms::show(&ctx, self);
         crate::quotes::send_window(&ctx, self);
@@ -895,6 +939,47 @@ mod tests {
         frames(&mut app, &ctx, 2);
         crate::shop_settings::tests_show_every_page(&mut app, |app| frames(app, &ctx, 2));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn files_and_notes_of_a_job() {
+        let ctx = egui::Context::default();
+        let root = temp_folder("files");
+        let mut app = UjiApp::with_context(ctx.clone(), Settings::default());
+        app.connect(JobServer::create(&root, ServerInfo::default()).unwrap());
+        let c = app.create_customer(Customer::new("Ana")).unwrap();
+        let j = app.create_job(Job::new(&c.id, "Banner")).unwrap();
+
+        // Two files "dropped" on the window, one a real picture.
+        let src = temp_folder("files-src");
+        let png = src.join("logo.png");
+        image::RgbaImage::from_pixel(300, 100, image::Rgba([200, 30, 40, 255]))
+            .save(&png)
+            .unwrap();
+        std::fs::write(src.join("order.eml"), b"Subject: order").unwrap();
+        crate::job_files::add(&mut app, vec![png, src.join("order.eml")]);
+        assert_eq!(app.job_view, JobView::Files);
+        assert_eq!(app.job_files.as_ref().unwrap().files.len(), 2);
+        frames(&mut app, &ctx, 3);
+
+        // A note.
+        app.job_view = JobView::Notes;
+        frames(&mut app, &ctx, 1);
+        let server = app.server.clone().unwrap();
+        server
+            .add_note(j.number, "Customer wants it by Friday.")
+            .unwrap();
+        crate::job_files::load(&mut app, j.number);
+        assert_eq!(app.job_files.as_ref().unwrap().notes.len(), 1);
+        frames(&mut app, &ctx, 2);
+
+        // Files dropped with no open job are refused with a message.
+        app.job = None;
+        crate::job_files::add(&mut app, vec![src.join("order.eml")]);
+        assert!(app.note.as_ref().is_some_and(|n| n.error));
+        assert_eq!(server.list_files(j.number).len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&src);
     }
 
     #[test]

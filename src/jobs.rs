@@ -192,6 +192,11 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
             });
     }
     let number = d.job.number;
+    let file_counts = app
+        .job_files
+        .as_ref()
+        .filter(|v| v.job == number)
+        .map(|v| (v.files.len(), v.notes.len()));
     let quote_count = app
         .quotes
         .as_ref()
@@ -212,6 +217,27 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
             &mut app.job_view,
             JobView::Quotes,
             RichText::new(quotes).size(15.0),
+        );
+        let (nf, nn) = file_counts.unwrap_or((0, 0));
+        let files = if nf > 0 {
+            format!("{}  Files ({nf})", ph::FOLDER)
+        } else {
+            format!("{}  Files", ph::FOLDER)
+        };
+        ui.selectable_value(
+            &mut app.job_view,
+            JobView::Files,
+            RichText::new(files).size(15.0),
+        );
+        let notes = if nn > 0 {
+            format!("{}  Notes ({nn})", ph::CHAT_TEXT)
+        } else {
+            format!("{}  Notes", ph::CHAT_TEXT)
+        };
+        ui.selectable_value(
+            &mut app.job_view,
+            JobView::Notes,
+            RichText::new(notes).size(15.0),
         );
     });
     ui.separator();
@@ -340,7 +366,7 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
             });
 
         ui.add_space(10.0);
-        ui.label("Notes");
+        ui.label("Instructions");
         changed |= ui
             .add(
                 egui::TextEdit::multiline(&mut d.job.notes)
@@ -403,5 +429,11 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
     }
     if view == JobView::Quotes && app.job.is_some() {
         crate::quotes::show(ui, app, number);
+    }
+    if view == JobView::Files && app.job.is_some() {
+        crate::job_files::files_page(ui, app, number);
+    }
+    if view == JobView::Notes && app.job.is_some() {
+        crate::job_files::notes_page(ui, app, number);
     }
 }

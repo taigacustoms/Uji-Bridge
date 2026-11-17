@@ -9,6 +9,7 @@ mod app;
 mod customers;
 mod email;
 mod forms;
+mod job_files;
 mod jobs;
 mod list;
 mod pdf;
@@ -23,11 +24,12 @@ mod theme;
 use eframe::egui;
 
 const USAGE: &str =
-    "Use: Uji-Bridge [--server <folder>] [--job <number> [--quotes]] [--shop-settings]
+    "Use: Uji-Bridge [--server <folder>] [--job <number> [--quotes | --files | --notes]] [--shop-settings]
 
   --server <folder>  use this job server folder (for this start only)
   --job <number>     open this job
-  --quotes           open the quotes of that job
+  --quotes, --files, --notes
+                     open that page of the job
   --shop-settings    open the Shop Settings window
   --version          write the version and stop
   --help             write this text and stop";
@@ -53,7 +55,15 @@ fn main() -> eframe::Result {
             .position(|a| a == "--job")
             .and_then(|i| args.get(i + 1))
             .and_then(|n| n.parse().ok()),
-        quotes: args.iter().any(|a| a == "--quotes"),
+        page: if args.iter().any(|a| a == "--quotes") {
+            Some(app::JobView::Quotes)
+        } else if args.iter().any(|a| a == "--files") {
+            Some(app::JobView::Files)
+        } else if args.iter().any(|a| a == "--notes") {
+            Some(app::JobView::Notes)
+        } else {
+            None
+        },
         shop_settings: args.iter().any(|a| a == "--shop-settings"),
     };
     let viewport = egui::ViewportBuilder::default()

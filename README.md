@@ -5,8 +5,8 @@ shop suite with GinkgoCut, Katagami, SumiRIP, Hanabi and ShokujoDX. The
 plan of the suite is `SUITE.md` and the milestones are `ROADMAP.md`, at the
 root of the suite folder (two folders up).
 
-> **Status:** 0.2.0: milestones U1 (customers, jobs and the job folder)
-> and U2 (quotes). Files and art (U3), parts and sheets (U4) and PayPal
+> **Status:** 0.3.0: milestones U1 (customers, jobs and the job folder),
+> U2 (quotes) and U3 (files and notes). Parts and sheets (U4) and PayPal
 > invoices (U5) come next.
 
 ## First start
@@ -61,6 +61,21 @@ with the NAS backups.
   Sent. **Mark Sent** if you gave it another way. **Accepted** makes a job
   in Quote status Approved; **Declined** records the answer.
 
+## Files and notes (U3)
+
+- **Files page of a job:** drag files from Explorer onto the window (or
+  **Add Files…**): art, references, photos, emails saved as `.eml`, whole
+  folders. They are copied to the job folder on the NAS (`jobs\<n>\art\`),
+  so every computer sees them. A name that is there already gets a number
+  (`logo (2).png`). Pictures show a thumbnail. **Open** (or double-click)
+  opens a file with its usual program. **Remove** moves the file to the
+  `removed` folder of the job; it is not deleted.
+- **Notes page of a job:** a log of dated notes (a call, a change, what the
+  customer said), each with the computer that wrote it. Two computers can
+  add notes at the same time. Ctrl+Enter adds the note.
+- The notes field of the Details page is now **Instructions**: the
+  description of the work, which you can change at any time.
+
 ### Email setup (once on each computer)
 
 1. In the Google account that sends quotes (for example `invoicing@` the
@@ -75,8 +90,9 @@ never on the NAS.
 Keys: Ctrl+N new job, Ctrl+Shift+N new customer, Ctrl+S save (the job, the
 customer or the quote), Ctrl+F search, F5 read the server again.
 
-Start options: `--server <folder>`, `--job <number>`, `--quotes`,
-`--shop-settings` (open a job, its quotes or Shop Settings at the start).
+Start options: `--server <folder>`, `--job <number>` with `--quotes`,
+`--files` or `--notes`, and `--shop-settings` (open a job, one of its pages
+or Shop Settings at the start).
 
 ## Build
 
