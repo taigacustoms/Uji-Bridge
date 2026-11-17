@@ -25,6 +25,7 @@ pub struct Start {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobView {
     Details,
+    Parts,
     Quotes,
     Files,
     Notes,
@@ -103,6 +104,14 @@ pub struct UjiApp {
     pub job_files: Option<crate::job_files::FilesView>,
     pub send: Option<crate::quotes::SendForm>,
     pub shop_draft: Option<crate::shop_settings::ShopDraft>,
+    /// The floor status and sheets of the parts of the open job.
+    pub parts: Option<crate::parts::PartsView>,
+    /// The repeat items of the open customer.
+    pub repeat: Option<crate::repeat::RepeatView>,
+    pub repeat_form: Option<crate::repeat::RepeatForm>,
+    pub file_form: Option<crate::job_files::FileForm>,
+    /// The title of the window now.
+    title: String,
     ctx: egui::Context,
 }
 
@@ -157,6 +166,11 @@ impl UjiApp {
             job_files: None,
             send: None,
             shop_draft: None,
+            parts: None,
+            repeat: None,
+            repeat_form: None,
+            file_form: None,
+            title: String::new(),
             ctx,
         };
         let path = app.settings.server.trim().to_string();
@@ -185,6 +199,8 @@ impl UjiApp {
         self.server = Some(server);
         self.quotes = None;
         self.job_files = None;
+        self.parts = None;
+        self.repeat = None;
         crate::shop_settings::load(self);
     }
 
@@ -199,6 +215,10 @@ impl UjiApp {
         self.job_files = None;
         self.shop = None;
         self.shop_draft = None;
+        self.parts = None;
+        self.repeat = None;
+        self.repeat_form = None;
+        self.file_form = None;
         self.setup = crate::setup::SetupForm::new(&self.settings.server);
     }
 
@@ -412,9 +432,66 @@ impl UjiApp {
         }
     }
 
+    /// Opens a folder in Explorer, or a file with its program.
     pub fn open_folder(&mut self, path: PathBuf) {
+        if cfg!(test) {
+            return;
+        }
         if let Err(e) = std::process::Command::new("explorer").arg(&path).spawn() {
             self.error(format!("{}: {e}", path.display()));
+        }
+    }
+
+    /// Opens the folder of a file in Explorer with the file selected (from
+    /// there it can be dragged into another program).
+    pub fn show_in_folder(&mut self, path: &std::path::Path) {
+        if cfg!(test) {
+            return;
+        }
+        let mut cmd = std::process::Command::new("explorer");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.raw_arg(format!("/select,\"{}\"", path.display()));
+        }
+        #[cfg(not(windows))]
+        cmd.arg(path.parent().unwrap_or(path));
+        if let Err(e) = cmd.spawn() {
+            self.error(format!("{}: {e}", path.display()));
+        }
+    }
+
+    /// Opens another Uji-Bridge window on the same job server, with a job
+    /// (or the job list) open. Each window works on its own; a change in one
+    /// shows in the others within 2 seconds.
+    pub fn open_new_window(&mut self, job: Option<u32>) {
+        let Some(root) = self.server.as_ref().map(|s| s.root().to_path_buf()) else {
+            return;
+        };
+        if !self.save_drafts() {
+            return;
+        }
+        if cfg!(test) {
+            return;
+        }
+        let exe = match std::env::current_exe() {
+            Ok(e) => e,
+            Err(e) => {
+                self.error(format!("The new window cannot start: {e}"));
+                return;
+            }
+        };
+        let mut cmd = std::process::Command::new(exe);
+        cmd.arg("--server").arg(root);
+        if let Some(n) = job {
+            cmd.arg("--job").arg(n.to_string());
+        }
+        match cmd.spawn() {
+            Ok(_) => self.info(match job {
+                Some(n) => format!("Job {n} opens in a new window."),
+                None => "A new window opens.".into(),
+            }),
+            Err(e) => self.error(format!("The new window cannot start: {e}")),
         }
     }
 
@@ -481,6 +558,12 @@ impl UjiApp {
             if let Some(n) = self.job_files.as_ref().map(|v| v.job) {
                 crate::job_files::load(self, n);
             }
+            if let Some(n) = self.parts.as_ref().map(|v| v.job) {
+                crate::parts::load(self, n);
+            }
+            if let Some(c) = self.repeat.as_ref().map(|v| v.customer.clone()) {
+                crate::repeat::load(self, &c);
+            }
             // The open records: take the new copy if this computer has no
             // changes in them.
             if let Some(d) = &mut self.job
@@ -520,6 +603,12 @@ impl UjiApp {
         }
         if shortcut(Modifiers::NONE, Key::F5) {
             self.after_save();
+        }
+        if shortcut(Modifiers::COMMAND | Modifiers::SHIFT, Key::W) {
+            let job = (self.tab == Tab::Jobs)
+                .then(|| self.job.as_ref().map(|d| d.job.number))
+                .flatten();
+            self.open_new_window(job);
         }
     }
 
@@ -576,6 +665,13 @@ impl UjiApp {
                     .clicked()
                 {
                     self.forms.new_customer(None);
+                }
+                if ui
+                    .button(format!("{}  New Window", ph::APP_WINDOW))
+                    .on_hover_text("Open another Uji-Bridge window (Ctrl+Shift+W). Right-click a job to open it in its own window.")
+                    .clicked()
+                {
+                    self.open_new_window(None);
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -803,9 +899,61 @@ impl eframe::App for UjiApp {
                 egui::Color32::WHITE,
             );
         }
+        // A file of a job that is dragged: say where it can go.
+        if let Some(drag) = egui::DragAndDrop::payload::<crate::job_files::FileDrag>(&ctx)
+            && let Some(pos) = ctx.pointer_latest_pos()
+        {
+            let copy = ctx.input(|i| i.modifiers.command);
+            let text = format!(
+                "{}  {} {}: drop it on a job at the left{}",
+                if copy {
+                    ph::COPY
+                } else {
+                    ph::ARROW_FAT_LINES_RIGHT
+                },
+                if copy { "Copy" } else { "Move" },
+                drag.name,
+                if copy { "" } else { " (Ctrl: copy)" }
+            );
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::new("file_drag"),
+            ));
+            let galley = painter.layout_no_wrap(
+                text,
+                egui::FontId::proportional(14.0),
+                egui::Color32::WHITE,
+            );
+            let rect = egui::Rect::from_min_size(
+                pos + egui::vec2(16.0, 12.0),
+                galley.size() + egui::vec2(16.0, 10.0),
+            );
+            painter.rect_filled(rect, 6.0, egui::Color32::from_black_alpha(220));
+            painter.galley(
+                rect.min + egui::vec2(8.0, 5.0),
+                galley,
+                egui::Color32::WHITE,
+            );
+        }
+        // The title of the window: the open job, so the windows are easy
+        // to tell apart on the taskbar.
+        let title = match (&self.job, self.tab) {
+            (Some(d), Tab::Jobs) => format!(
+                "Job {} · {} — Uji-Bridge",
+                d.job.number,
+                self.catalog.customer_name(&d.job.customer)
+            ),
+            _ => format!("Uji-Bridge {}", env!("CARGO_PKG_VERSION")),
+        };
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
         crate::forms::show(&ctx, self);
         crate::quotes::send_window(&ctx, self);
         crate::shop_settings::window(&ctx, self);
+        crate::repeat::window(&ctx, self);
+        crate::job_files::window(&ctx, self);
         if self.show_settings {
             self.settings_window(&ctx);
         }

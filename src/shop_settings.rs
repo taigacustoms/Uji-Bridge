@@ -19,6 +19,7 @@ enum Page {
     Shop,
     Prices,
     PriceList,
+    Machines,
     Email,
 }
 
@@ -141,6 +142,7 @@ pub fn window(ctx: &egui::Context, app: &mut UjiApp) {
                     (Page::Shop, "Shop"),
                     (Page::Prices, "Prices and Tax"),
                     (Page::PriceList, "Price List"),
+                    (Page::Machines, "Machines"),
                     (Page::Email, "Email"),
                 ] {
                     ui.selectable_value(&mut d.page, p, name);
@@ -280,6 +282,39 @@ pub fn window(ctx: &egui::Context, app: &mut UjiApp) {
                             .small()
                             .weak(),
                         );
+                    }
+                }
+                Page::Machines => {
+                    ui.label("The machines of the shop. A part of a job names its machine, and the sheets can be printed for one machine.");
+                    let mut remove = None;
+                    egui::Grid::new("machines").num_columns(3).striped(true).spacing([8.0, 6.0]).show(ui, |ui| {
+                        for h in ["Name", "Work", ""] {
+                            ui.label(RichText::new(h).small().strong());
+                        }
+                        ui.end_row();
+                        for (i, m) in s.machines.iter_mut().enumerate() {
+                            changed |= ui.add(egui::TextEdit::singleline(&mut m.name).desired_width(240.0)).changed();
+                            egui::ComboBox::from_id_salt(("machine_work", i))
+                                .width(110.0)
+                                .selected_text(m.work.name())
+                                .show_ui(ui, |ui| {
+                                    for w in WorkType::ALL {
+                                        changed |= ui.selectable_value(&mut m.work, w, w.name()).changed();
+                                    }
+                                });
+                            if ui.small_button(ph::TRASH).clicked() {
+                                remove = Some(i);
+                            }
+                            ui.end_row();
+                        }
+                    });
+                    if let Some(i) = remove {
+                        s.machines.remove(i);
+                        changed = true;
+                    }
+                    if ui.button(format!("{}  Add Machine", ph::PLUS)).clicked() {
+                        s.machines.push(shop_job::Machine::default());
+                        changed = true;
                     }
                 }
                 Page::Email => {
@@ -457,7 +492,13 @@ pub fn window(ctx: &egui::Context, app: &mut UjiApp) {
 
 #[cfg(test)]
 pub fn tests_show_every_page(app: &mut UjiApp, mut frames: impl FnMut(&mut UjiApp)) {
-    for page in [Page::Shop, Page::Prices, Page::PriceList, Page::Email] {
+    for page in [
+        Page::Shop,
+        Page::Prices,
+        Page::PriceList,
+        Page::Machines,
+        Page::Email,
+    ] {
         if let Some(d) = &mut app.shop_draft {
             d.page = page;
             d.s.items.push(PriceItem {

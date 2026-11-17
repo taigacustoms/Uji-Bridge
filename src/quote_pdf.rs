@@ -30,7 +30,7 @@ pub struct QuoteDoc<'a> {
     pub logo: Option<&'a [u8]>,
 }
 
-fn logo_image(png: &[u8]) -> Option<Image> {
+pub(crate) fn logo_image(png: &[u8]) -> Option<Image> {
     let img = image::load_from_memory(png).ok()?.into_rgba8();
     // Big logos are made smaller: 1200 px is plenty for print.
     let img = if img.width() > 1200 {

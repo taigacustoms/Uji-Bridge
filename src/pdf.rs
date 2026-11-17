@@ -1,4 +1,4 @@
-//! A small PDF writer (PDF 1.4) for quotes: rectangles, lines, text in
+//! A small PDF writer (PDF 1.4) for quotes and job sheets: rectangles, lines, text in
 //! Helvetica (one of the 14 standard fonts, so no font goes in the file) and
 //! pictures (the shop logo, with its transparency). After the writer of
 //! GinkgoCut's job sheets.
@@ -12,6 +12,8 @@ const PT_PER_MM: f64 = 72.0 / 25.4;
 
 /// US Letter, mm.
 pub const LETTER: (f64, f64) = (215.9, 279.4);
+/// A 4 × 6 in thermal label, mm.
+pub const LABEL_4X6: (f64, f64) = (101.6, 152.4);
 
 pub type Rgb = (u8, u8, u8);
 pub const BLACK: Rgb = (0, 0, 0);
@@ -119,9 +121,14 @@ pub struct Page {
 
 impl Page {
     pub fn letter() -> Page {
+        Page::new(LETTER.0, LETTER.1)
+    }
+
+    /// A page of `w_mm` × `h_mm` (for example a 4 × 6 in label).
+    pub fn new(w_mm: f64, h_mm: f64) -> Page {
         Page {
-            w_mm: LETTER.0,
-            h_mm: LETTER.1,
+            w_mm,
+            h_mm,
             ops: String::new(),
         }
     }

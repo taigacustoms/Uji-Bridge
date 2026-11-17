@@ -142,6 +142,12 @@ pub fn show(ctx: &egui::Context, app: &mut UjiApp) {
         let mut keep = true;
         let mut make = false;
         let mut add_customer = None;
+        let mut reorder = None;
+        let repeat_items = f
+            .customer
+            .clone()
+            .map(|id| crate::repeat::items(app, &id))
+            .unwrap_or_default();
         let modal = egui::Modal::new(egui::Id::new("new_job")).show(ctx, |ui| {
             ui.set_width(460.0);
             ui.heading(format!("{}  New Job", ph::CLIPBOARD_TEXT));
@@ -160,6 +166,21 @@ pub fn show(ctx: &egui::Context, app: &mut UjiApp) {
                             f.focus = true;
                         }
                     });
+                    if !repeat_items.is_empty() {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new("Same as before? Reorder a repeat item:").weak());
+                        ui.horizontal_wrapped(|ui| {
+                            for it in &repeat_items {
+                                if ui
+                                    .button(format!("{}  {}", ph::ARROWS_CLOCKWISE, it.title))
+                                    .on_hover_text(crate::repeat::summary(it))
+                                    .clicked()
+                                {
+                                    reorder = Some(it.clone());
+                                }
+                            }
+                        });
+                    }
                 }
                 None => {
                     let (picked, add) =
@@ -228,6 +249,10 @@ pub fn show(ctx: &egui::Context, app: &mut UjiApp) {
         });
         if modal.should_close() && app.forms.new_customer.is_none() {
             keep = false;
+        }
+        if let Some(it) = reorder {
+            keep = false;
+            crate::repeat::open_reorder(app, it);
         }
         if let Some(name) = add_customer {
             app.forms.new_customer = Some(NewCustomer {

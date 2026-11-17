@@ -220,8 +220,13 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
         d.dirty = true;
     }
 
+    let id = d.customer.id.clone();
+    let jobs: Vec<shop_job::Job> = catalog.jobs_of(&id).into_iter().cloned().collect();
+
     ui.add_space(12.0);
-    let jobs = catalog.jobs_of(&d.customer.id);
+    crate::repeat::section(ui, app, &id);
+
+    ui.add_space(12.0);
     ui.label(RichText::new(format!("Jobs ({})", jobs.len())).strong());
     ui.separator();
     egui::ScrollArea::vertical()
@@ -230,7 +235,7 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
             if jobs.is_empty() {
                 ui.label(RichText::new("No jobs yet.").weak());
             }
-            for j in jobs {
+            for j in &jobs {
                 let row = Row {
                     top: vec![
                         Span::strong(j.number.to_string()),
@@ -257,7 +262,6 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
             }
         });
 
-    let id = d.customer.id.clone();
     if save {
         app.save_customer();
     }

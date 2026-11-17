@@ -49,6 +49,9 @@ fn job_list(ui: &mut egui::Ui, app: &mut UjiApp) {
         .collect();
     let selected = app.job.as_ref().map(|d| d.job.number);
     let mut clicked = None;
+    let mut new_window = None;
+    let mut dropped: Option<(crate::job_files::FileDrag, u32)> = None;
+    let dragging = egui::DragAndDrop::has_payload_of_type::<crate::job_files::FileDrag>(ui.ctx());
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
@@ -91,13 +94,45 @@ fn job_list(ui: &mut egui::Ui, app: &mut UjiApp) {
                     })),
                     chip: Some((j.status.name().to_string(), theme::status_color(j.status))),
                 };
-                if list::show(ui, &row, selected == Some(j.number)).clicked() {
+                let resp = list::show(ui, &row, selected == Some(j.number));
+                if resp.clicked() {
                     clicked = Some(j.number);
+                }
+                resp.context_menu(|ui| {
+                    if ui
+                        .button(format!("{}  Open in New Window", ph::APP_WINDOW))
+                        .clicked()
+                    {
+                        new_window = Some(j.number);
+                        ui.close();
+                    }
+                });
+                // A file of another job dragged onto this job.
+                if dragging
+                    && let Some(d) = resp.dnd_hover_payload::<crate::job_files::FileDrag>()
+                    && d.job != j.number
+                {
+                    ui.painter().rect_stroke(
+                        resp.rect,
+                        4.0,
+                        egui::Stroke::new(2.0, theme::ACCENT),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                if let Some(d) = resp.dnd_release_payload::<crate::job_files::FileDrag>() {
+                    dropped = Some(((*d).clone(), j.number));
                 }
             }
         });
     if let Some(n) = clicked {
         app.open_job(n);
+    }
+    if let Some(n) = new_window {
+        app.open_new_window(Some(n));
+    }
+    if let Some((d, to)) = dropped {
+        let copy = ui.input(|i| i.modifiers.command);
+        crate::job_files::dropped_on_job(app, &d, to, copy);
     }
 }
 
@@ -114,6 +149,8 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
     let mut save = false;
     let mut revert = false;
     let mut open_folder = false;
+    let mut new_window = false;
+    let mut save_repeat = false;
     let mut pick_customer = false;
     let mut go_customer: Option<String> = None;
     let server_folder = app
@@ -139,14 +176,35 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
             ui.label(RichText::new("Late").color(theme::LATE).strong());
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.menu_button(ph::DOTS_THREE_VERTICAL, |ui| {
+                if ui
+                    .button(format!("{}  Open in New Window", ph::APP_WINDOW))
+                    .on_hover_text("This job in a window of its own (Ctrl+Shift+W).")
+                    .clicked()
+                {
+                    new_window = true;
+                    ui.close();
+                }
+                if ui
+                    .button(format!("{}  Open Folder", ph::FOLDER_OPEN))
+                    .on_hover_text(
+                        "Open the folder of this job on the job server: art, files and parts.",
+                    )
+                    .clicked()
+                {
+                    open_folder = true;
+                    ui.close();
+                }
+            });
             if ui
-                .button(format!("{}  Open Folder", ph::FOLDER_OPEN))
+                .button(format!("{}  Save as Repeat Item", ph::ARROWS_CLOCKWISE))
                 .on_hover_text(
-                    "Open the folder of this job on the job server: art, files and parts.",
+                    "Keep this job with the customer to reorder it later in one step: \
+                     the title, instructions, parts, files and quote prices.",
                 )
                 .clicked()
             {
-                open_folder = true;
+                save_repeat = true;
             }
             if ui
                 .add_enabled(
@@ -208,6 +266,17 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
             &mut app.job_view,
             JobView::Details,
             RichText::new(format!("{}  Details", ph::NOTE_PENCIL)).size(15.0),
+        );
+        let np = d.job.parts.len();
+        let parts = if np > 0 {
+            format!("{}  Parts ({np})", ph::PUZZLE_PIECE)
+        } else {
+            format!("{}  Parts", ph::PUZZLE_PIECE)
+        };
+        ui.selectable_value(
+            &mut app.job_view,
+            JobView::Parts,
+            RichText::new(parts).size(15.0),
         );
         let quotes = match quote_count {
             Some(n) if n > 0 => format!("{}  Quotes ({n})", ph::RECEIPT),
@@ -426,6 +495,15 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
     }
     if open_folder && let Some(f) = server_folder {
         app.open_folder(f);
+    }
+    if new_window {
+        app.open_new_window(Some(number));
+    }
+    if save_repeat {
+        crate::repeat::open_save(app);
+    }
+    if view == JobView::Parts && app.job.is_some() {
+        crate::parts::page(ui, app, number);
     }
     if view == JobView::Quotes && app.job.is_some() {
         crate::quotes::show(ui, app, number);

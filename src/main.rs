@@ -1,4 +1,4 @@
-//! Uji-Bridge: the jobs, customers and quotes of the print shop suite. The
+//! Uji-Bridge: the jobs, customers, quotes and parts of the print shop suite. The
 //! records are on the job server folder (the NAS); `shop-job` reads and
 //! writes them.
 #![forbid(unsafe_code)]
@@ -12,23 +12,29 @@ mod forms;
 mod job_files;
 mod jobs;
 mod list;
+mod parts;
 mod pdf;
+mod preview;
 mod quote_pdf;
 mod quotes;
+mod repeat;
 mod settings;
 mod setup;
+mod sheet_pdf;
 mod shop_settings;
 mod sync;
+#[cfg(test)]
+mod tests_u4;
 mod theme;
 
 use eframe::egui;
 
 const USAGE: &str =
-    "Use: Uji-Bridge [--server <folder>] [--job <number> [--quotes | --files | --notes]] [--shop-settings]
+    "Use: Uji-Bridge [--server <folder>] [--job <number> [--parts | --quotes | --files | --notes]] [--shop-settings]
 
   --server <folder>  use this job server folder (for this start only)
   --job <number>     open this job
-  --quotes, --files, --notes
+  --parts, --quotes, --files, --notes
                      open that page of the job
   --shop-settings    open the Shop Settings window
   --version          write the version and stop
@@ -55,7 +61,9 @@ fn main() -> eframe::Result {
             .position(|a| a == "--job")
             .and_then(|i| args.get(i + 1))
             .and_then(|n| n.parse().ok()),
-        page: if args.iter().any(|a| a == "--quotes") {
+        page: if args.iter().any(|a| a == "--parts") {
+            Some(app::JobView::Parts)
+        } else if args.iter().any(|a| a == "--quotes") {
             Some(app::JobView::Quotes)
         } else if args.iter().any(|a| a == "--files") {
             Some(app::JobView::Files)

@@ -1,13 +1,13 @@
 # Uji-Bridge
 
-**Jobs, customers and quotes for the whole print shop.** Part of the print
+**Jobs, customers, quotes and parts for the whole print shop.** Part of the print
 shop suite with GinkgoCut, Katagami, SumiRIP, Hanabi and ShokujoDX. The
 plan of the suite is `SUITE.md` and the milestones are `ROADMAP.md`, at the
 root of the suite folder (two folders up).
 
-> **Status:** 0.3.0: milestones U1 (customers, jobs and the job folder),
-> U2 (quotes) and U3 (files and notes). Parts and sheets (U4) and PayPal
-> invoices (U5) come next.
+> **Status:** 0.4.0: milestones U1 (customers, jobs and the job folder),
+> U2 (quotes), U3 (files and notes) and U4 (parts and sheets), with more
+> windows, file previews and repeat items. PayPal invoices (U5) come next.
 
 ## First start
 
@@ -19,8 +19,8 @@ root of the suite folder (two folders up).
 3. On the other computers: type the same folder and click **Connect**.
 
 The job server is a plain folder: `customers\C1001.json`,
-`jobs\1001\job.json`, `jobs\1001\art\` and `jobs\1001\parts\`. Back it up
-with the NAS backups.
+`jobs\1001\job.json`, `jobs\1001\art\`, `jobs\1001\parts\`,
+`jobs\1001\sheets\` and `repeat\C1001\`. Back it up with the NAS backups.
 
 ## What it does (U1)
 
@@ -76,6 +76,67 @@ with the NAS backups.
 - The notes field of the Details page is now **Instructions**: the
   description of the work, which you can change at any time.
 
+## Parts and sheets (U4)
+
+- **Parts page of a job:** **Add Part** for each machine (vinyl, DTF,
+  embroidery, screen print, laser). Each part has the work, the machine,
+  the quantity, the material, what to make, notes for the operator and its
+  art (tick the files of the job). Its barcode is `<job>-<part>`, for
+  example `1042-01`.
+- **Send to GinkgoCut** (or the program of the part): saves the job, makes
+  the part folder `jobs\<n>\parts\01-vinyl\` with `part.json` (the job
+  details for the program) and a copy of the art, and opens the program
+  with the art. If the program is not installed on this computer, the
+  folder opens.
+- **Status:** Waiting, In production, Done or Problem, with who and when.
+  The floor programs set it (`status.json` in the part folder); you can set
+  it here too.
+- **Sheets:** **Letter** (one page for each part: job, customer, machine,
+  material, instructions, a picture of the art, the barcode and check
+  boxes) or **4×6 Labels** (black only, for the Nelko thermal printer).
+  All parts, or the parts of one machine. The PDF is saved in
+  `jobs\<n>\sheets\` and opens; print it from there. A nest sheet that a
+  design program saved for a part (`sheet.pdf`) opens with **Nest Sheet**.
+- **Machines** are in Shop Settings > Machines.
+
+## More windows
+
+**New Window** (top bar, or Ctrl+Shift+W) opens another Uji-Bridge window;
+right-click a job (or the ⋮ menu of a job) for **Open in New Window**. Each
+window works on its own; a change in one shows in the others within 2
+seconds. The window title has the job number and the customer, so the
+windows are easy to tell apart on the taskbar.
+
+## Files: preview, rename, move
+
+- Click a file on the Files page: the **preview** is at the right
+  (pictures, SVG drawings, emails and text files). PDF and AI files have no
+  preview yet: **Open** shows them.
+- **Drag a file onto a job** in the job list at the left to move it there;
+  hold **Ctrl** to copy it.
+- Right-click a file (or **More**): Open, **Show in Folder** (Explorer with
+  the file selected; drag it from there into another program), **Rename**,
+  **Copy to Job**, **Move to Job**, Remove. Rename keeps the parts that use
+  the file right.
+- **Use in Part** ticks the file as art of a part.
+
+## Repeat items (reorders)
+
+For the work that a customer orders again (for example 20 of the same
+decal each time they run out):
+
+1. Do the job once. Then **Save as Repeat Item** (top of the job): it keeps
+   the title, the instructions, the parts, all the files and the lines of
+   the accepted quote with the customer (`repeat\C1001\1\`).
+2. Next time: the customer page shows **Repeat Items**; click
+   **Reorder…**, change the quantities for this order if you need to, give
+   a due date, and click **Make Job**. The new job has the parts, the art,
+   the instructions and a draft quote at the customer's prices (materials
+   and labor follow the quantity). The New Job window offers the repeat
+   items of the customer too.
+
+Remove moves an item to `repeat\<customer>\removed\`; nothing is deleted.
+
 ### Email setup (once on each computer)
 
 1. In the Google account that sends quotes (for example `invoicing@` the
@@ -88,11 +149,11 @@ The password is saved in Windows Credential Manager on that computer only,
 never on the NAS.
 
 Keys: Ctrl+N new job, Ctrl+Shift+N new customer, Ctrl+S save (the job, the
-customer or the quote), Ctrl+F search, F5 read the server again.
+customer or the quote), Ctrl+F search, F5 read the server again, Ctrl+Shift+W new window.
 
-Start options: `--server <folder>`, `--job <number>` with `--quotes`,
-`--files` or `--notes`, and `--shop-settings` (open a job, one of its pages
-or Shop Settings at the start).
+Start options: `--server <folder>`, `--job <number>` with `--parts`,
+`--quotes`, `--files` or `--notes`, and `--shop-settings` (open a job, one
+of its pages or Shop Settings at the start).
 
 ## Build
 
