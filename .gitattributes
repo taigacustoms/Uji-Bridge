@@ -1,0 +1,8 @@
+# Shell scripts run on macOS and Linux: keep LF line ends.
+*.sh text eol=lf
+
+# Binary files: never change their line ends.
+*.pdf binary
+*.ico binary
+*.png binary
+*.jpg binary

@@ -1,0 +1,781 @@
+//! The window: the top bar with the tabs, the job and customer screens, the
+//! status bar, and the state they share.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, RichText};
+use egui_phosphor::regular as ph;
+use shop_job::catalog::JobFilter;
+use shop_job::{Catalog, Customer, Error, Job, JobServer};
+
+use crate::settings::{self, Settings};
+use crate::sync::{Msg, Sync};
+use crate::theme;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Jobs,
+    Customers,
+}
+
+/// A job that the user changes; it goes to the server on Save.
+pub struct JobDraft {
+    pub job: Job,
+    /// The due date as the user types it.
+    pub due_text: String,
+    pub dirty: bool,
+}
+
+impl JobDraft {
+    pub fn new(job: Job) -> Self {
+        let due_text = job
+            .due
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_default();
+        JobDraft {
+            job,
+            due_text,
+            dirty: false,
+        }
+    }
+}
+
+/// A customer that the user changes; it goes to the server on Save.
+pub struct CustomerDraft {
+    pub customer: Customer,
+    pub dirty: bool,
+}
+
+/// A short message in the status bar.
+pub struct Note {
+    pub text: String,
+    pub error: bool,
+    at: Instant,
+}
+
+pub struct UjiApp {
+    pub settings: Settings,
+    pub server: Option<JobServer>,
+    sync: Option<Sync>,
+    pub online: bool,
+    pub catalog: Catalog,
+    pub last_update: Option<Instant>,
+    pub tab: Tab,
+    pub job_filter: JobFilter,
+    pub customer_query: String,
+    pub job: Option<JobDraft>,
+    pub customer: Option<CustomerDraft>,
+    pub forms: crate::forms::Forms,
+    pub setup: crate::setup::SetupForm,
+    pub show_settings: bool,
+    pub note: Option<Note>,
+    /// A save failed because another computer changed the record.
+    pub conflict: Option<String>,
+    /// Put the focus in the search field on the next frame.
+    pub focus_search: bool,
+    ctx: egui::Context,
+}
+
+impl UjiApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, server_arg: Option<PathBuf>) -> Self {
+        let mut settings = settings::load();
+        if let Some(p) = server_arg {
+            settings.server = p.to_string_lossy().to_string();
+        }
+        Self::with_context(cc.egui_ctx.clone(), settings)
+    }
+
+    pub fn with_context(ctx: egui::Context, settings: Settings) -> Self {
+        let mut fonts = egui::FontDefinitions::default();
+        egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+        ctx.set_fonts(fonts);
+        let tab = if settings.tab == "customers" {
+            Tab::Customers
+        } else {
+            Tab::Jobs
+        };
+        let mut app = UjiApp {
+            setup: crate::setup::SetupForm::new(&settings.server),
+            settings,
+            server: None,
+            sync: None,
+            online: false,
+            catalog: Catalog::default(),
+            last_update: None,
+            tab,
+            job_filter: JobFilter::default(),
+            customer_query: String::new(),
+            job: None,
+            customer: None,
+            forms: Default::default(),
+            show_settings: false,
+            note: None,
+            conflict: None,
+            focus_search: false,
+            ctx,
+        };
+        let path = app.settings.server.trim().to_string();
+        if !path.is_empty() && JobServer::is_server(std::path::Path::new(&path)) {
+            app.connect_existing(PathBuf::from(path));
+        }
+        app
+    }
+
+    /// Opens a job server folder and starts the sync.
+    pub fn connect_existing(&mut self, path: PathBuf) {
+        match JobServer::open(&path) {
+            Ok(s) => self.connect(s),
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    pub fn connect(&mut self, server: JobServer) {
+        self.settings.server = server.root().to_string_lossy().to_string();
+        settings::save(&self.settings);
+        self.catalog = Catalog::default();
+        self.job = None;
+        self.customer = None;
+        self.sync = Some(Sync::start(server.clone(), self.ctx.clone()));
+        self.online = true;
+        self.server = Some(server);
+    }
+
+    pub fn disconnect(&mut self) {
+        self.save_drafts();
+        self.server = None;
+        self.sync = None;
+        self.catalog = Catalog::default();
+        self.job = None;
+        self.customer = None;
+        self.setup = crate::setup::SetupForm::new(&self.settings.server);
+    }
+
+    pub fn info(&mut self, text: impl Into<String>) {
+        self.note = Some(Note {
+            text: text.into(),
+            error: false,
+            at: Instant::now(),
+        });
+    }
+
+    pub fn error(&mut self, text: impl Into<String>) {
+        self.note = Some(Note {
+            text: text.into(),
+            error: true,
+            at: Instant::now(),
+        });
+    }
+
+    pub fn today() -> chrono::NaiveDate {
+        chrono::Local::now().date_naive()
+    }
+
+    fn after_save(&mut self) {
+        if let Some(s) = &self.sync {
+            s.refresh_now();
+        }
+    }
+
+    // ---------- records ----------
+
+    /// Opens a job in the editor (saves the open one first).
+    pub fn open_job(&mut self, number: u32) {
+        if self.job.as_ref().is_some_and(|d| d.job.number == number) {
+            return;
+        }
+        if !self.save_job() {
+            return;
+        }
+        if let Some(j) = self.catalog.jobs.get(&number) {
+            self.job = Some(JobDraft::new(j.clone()));
+            self.conflict = None;
+        }
+    }
+
+    pub fn open_customer(&mut self, id: &str) {
+        if self.customer.as_ref().is_some_and(|d| d.customer.id == id) {
+            return;
+        }
+        if !self.save_customer() {
+            return;
+        }
+        if let Some(c) = self.catalog.customers.get(id) {
+            self.customer = Some(CustomerDraft {
+                customer: c.clone(),
+                dirty: false,
+            });
+            self.conflict = None;
+        }
+    }
+
+    /// Saves the open job if it has changes. False if the save failed.
+    pub fn save_job(&mut self) -> bool {
+        let Some(server) = self.server.clone() else {
+            return true;
+        };
+        let Some(job) = self.job.as_ref().filter(|d| d.dirty).map(|d| d.job.clone()) else {
+            return true;
+        };
+        match server.save_job(&job) {
+            Ok(saved) => {
+                self.catalog.jobs.insert(saved.number, saved.clone());
+                let n = saved.number;
+                self.job = Some(JobDraft::new(saved));
+                self.conflict = None;
+                self.info(format!("Job {n} is saved."));
+                self.after_save();
+                true
+            }
+            Err(e) => {
+                if matches!(e, Error::Conflict { .. }) {
+                    self.conflict = Some(e.to_string());
+                }
+                self.error(format!("Job {} is not saved: {e}", job.number));
+                false
+            }
+        }
+    }
+
+    /// Saves the open customer if it has changes. False if the save failed.
+    pub fn save_customer(&mut self) -> bool {
+        let Some(server) = self.server.clone() else {
+            return true;
+        };
+        let Some(c) = self
+            .customer
+            .as_ref()
+            .filter(|d| d.dirty)
+            .map(|d| d.customer.clone())
+        else {
+            return true;
+        };
+        match server.save_customer(&c) {
+            Ok(saved) => {
+                self.catalog
+                    .customers
+                    .insert(saved.id.clone(), saved.clone());
+                let name = saved.display_name();
+                self.customer = Some(CustomerDraft {
+                    customer: saved,
+                    dirty: false,
+                });
+                self.conflict = None;
+                self.info(format!("{name} is saved."));
+                self.after_save();
+                true
+            }
+            Err(e) => {
+                if matches!(e, Error::Conflict { .. }) {
+                    self.conflict = Some(e.to_string());
+                }
+                self.error(format!("{} is not saved: {e}", c.display_name()));
+                false
+            }
+        }
+    }
+
+    pub fn save_drafts(&mut self) -> bool {
+        let a = self.save_job();
+        let b = self.save_customer();
+        a && b
+    }
+
+    /// Loads the open job again from the server (drops its changes).
+    pub fn reload_open_job(&mut self) {
+        let Some(server) = self.server.clone() else {
+            return;
+        };
+        let Some(n) = self.job.as_ref().map(|d| d.job.number) else {
+            return;
+        };
+        match server.load_job(n) {
+            Ok(j) => {
+                self.catalog.jobs.insert(n, j.clone());
+                self.job = Some(JobDraft::new(j));
+                self.conflict = None;
+            }
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    /// Loads the open customer again from the server (drops its changes).
+    pub fn reload_open_customer(&mut self) {
+        let Some(server) = self.server.clone() else {
+            return;
+        };
+        let Some(id) = self.customer.as_ref().map(|d| d.customer.id.clone()) else {
+            return;
+        };
+        match server.load_customer(&id) {
+            Ok(c) => {
+                self.catalog.customers.insert(id, c.clone());
+                self.customer = Some(CustomerDraft {
+                    customer: c,
+                    dirty: false,
+                });
+                self.conflict = None;
+            }
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    pub fn create_customer(&mut self, c: Customer) -> Option<Customer> {
+        let server = self.server.clone()?;
+        match server.new_customer(c) {
+            Ok(c) => {
+                self.catalog.customers.insert(c.id.clone(), c.clone());
+                self.info(format!("{} is added ({}).", c.display_name(), c.id));
+                self.after_save();
+                Some(c)
+            }
+            Err(e) => {
+                self.error(format!("The customer is not added: {e}"));
+                None
+            }
+        }
+    }
+
+    pub fn create_job(&mut self, job: Job) -> Option<Job> {
+        let server = self.server.clone()?;
+        if !self.save_job() {
+            return None;
+        }
+        match server.new_job(job) {
+            Ok(j) => {
+                self.catalog.jobs.insert(j.number, j.clone());
+                self.job = Some(JobDraft::new(j.clone()));
+                self.info(format!("Job {} is made.", j.number));
+                self.after_save();
+                Some(j)
+            }
+            Err(e) => {
+                self.error(format!("The job is not made: {e}"));
+                None
+            }
+        }
+    }
+
+    pub fn open_folder(&mut self, path: PathBuf) {
+        if let Err(e) = std::process::Command::new("explorer").arg(&path).spawn() {
+            self.error(format!("{}: {e}", path.display()));
+        }
+    }
+
+    pub fn go_to_job(&mut self, number: u32) {
+        self.tab = Tab::Jobs;
+        // Show it also if the filter hides it.
+        if let Some(j) = self.catalog.jobs.get(&number)
+            && !self
+                .job_filter
+                .keeps(j, self.catalog.customer(&j.customer), Self::today())
+        {
+            self.job_filter = JobFilter {
+                show: shop_job::catalog::Show::All,
+                ..Default::default()
+            };
+        }
+        self.open_job(number);
+    }
+
+    pub fn go_to_customer(&mut self, id: &str) {
+        self.tab = Tab::Customers;
+        self.customer_query.clear();
+        self.open_customer(id);
+    }
+
+    // ---------- frame ----------
+
+    fn receive(&mut self) {
+        let Some(sync) = &self.sync else { return };
+        let mut latest = None;
+        let mut online = None;
+        while let Ok(m) = sync.rx.try_recv() {
+            match m {
+                Msg::Catalog(c) => latest = Some(c),
+                Msg::Online(o) => online = Some(o),
+            }
+        }
+        if let Some(o) = online {
+            self.online = o;
+        }
+        if let Some(c) = latest {
+            self.catalog = *c;
+            self.last_update = Some(Instant::now());
+            // The open records: take the new copy if this computer has no
+            // changes in them.
+            if let Some(d) = &mut self.job
+                && !d.dirty
+                && let Some(j) = self.catalog.jobs.get(&d.job.number)
+                && *j != d.job
+            {
+                *d = JobDraft::new(j.clone());
+            }
+            if let Some(d) = &mut self.customer
+                && !d.dirty
+                && let Some(c) = self.catalog.customers.get(&d.customer.id)
+                && *c != d.customer
+            {
+                d.customer = c.clone();
+            }
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        let shortcut = |m: Modifiers, k: Key| {
+            ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)))
+        };
+        if self.server.is_none() {
+            return;
+        }
+        if shortcut(Modifiers::COMMAND, Key::S) {
+            self.save_drafts();
+        }
+        if shortcut(Modifiers::COMMAND | Modifiers::SHIFT, Key::N) {
+            self.forms.new_customer(None);
+        } else if shortcut(Modifiers::COMMAND, Key::N) {
+            self.forms.new_job(self.tab_customer());
+        }
+        if shortcut(Modifiers::COMMAND, Key::F) {
+            self.focus_search = true;
+        }
+        if shortcut(Modifiers::NONE, Key::F5) {
+            self.after_save();
+        }
+    }
+
+    /// The customer of the customers tab, for a new job.
+    fn tab_customer(&self) -> Option<String> {
+        if self.tab == Tab::Customers {
+            self.customer.as_ref().map(|d| d.customer.id.clone())
+        } else {
+            None
+        }
+    }
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::Image::new(&theme::logo(ui.ctx())).fit_to_exact_size(egui::vec2(30.0, 30.0)),
+            );
+            ui.label(
+                RichText::new("Uji-Bridge")
+                    .size(20.0)
+                    .strong()
+                    .color(theme::ACCENT),
+            );
+            ui.add_space(16.0);
+            if self.server.is_some() {
+                for (tab, icon, name) in [
+                    (Tab::Jobs, ph::CLIPBOARD_TEXT, "Jobs"),
+                    (Tab::Customers, ph::USERS, "Customers"),
+                ] {
+                    let text = RichText::new(format!("{icon}  {name}")).size(16.0);
+                    if ui.selectable_label(self.tab == tab, text).clicked() && self.tab != tab {
+                        self.tab = tab;
+                        self.settings.tab = if tab == Tab::Jobs {
+                            "jobs"
+                        } else {
+                            "customers"
+                        }
+                        .into();
+                        settings::save(&self.settings);
+                    }
+                }
+                ui.add_space(16.0);
+                if ui
+                    .button(format!("{}  New Job", ph::PLUS))
+                    .on_hover_text("Make a new job (Ctrl+N).")
+                    .clicked()
+                {
+                    let c = self.tab_customer();
+                    self.forms.new_job(c);
+                }
+                if ui
+                    .button(format!("{}  New Customer", ph::USER_PLUS))
+                    .on_hover_text("Add a customer (Ctrl+Shift+N).")
+                    .clicked()
+                {
+                    self.forms.new_customer(None);
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(ph::GEAR).on_hover_text("Settings").clicked() {
+                    self.show_settings = !self.show_settings;
+                }
+                if let Some(s) = &self.server {
+                    let root = s.root().display().to_string();
+                    if self.online {
+                        ui.label(RichText::new(ph::CLOUD_CHECK).color(theme::OK))
+                            .on_hover_text(format!("Connected to the job server {root}"));
+                    } else {
+                        ui.label(
+                            RichText::new(format!("{}  Job server not found", ph::CLOUD_SLASH))
+                                .color(theme::LATE),
+                        )
+                        .on_hover_text(format!(
+                            "{root} cannot be reached. Changes cannot be saved until it is back."
+                        ));
+                    }
+                    let shop = s.info().shop_name.trim();
+                    if !shop.is_empty() {
+                        ui.label(RichText::new(shop).weak());
+                    }
+                }
+            });
+        });
+    }
+
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if let Some(n) = &self.note {
+                let color = if n.error {
+                    theme::LATE
+                } else {
+                    ui.visuals().text_color()
+                };
+                let icon = if n.error {
+                    ph::WARNING
+                } else {
+                    ph::CHECK_CIRCLE
+                };
+                ui.label(RichText::new(format!("{icon}  {}", n.text)).color(color));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if self.server.is_some() {
+                    let open = self
+                        .catalog
+                        .jobs
+                        .values()
+                        .filter(|j| j.status.is_open())
+                        .count();
+                    ui.label(
+                        RichText::new(format!(
+                            "{} customers · {} jobs, {} open",
+                            self.catalog.customers.len(),
+                            self.catalog.jobs.len(),
+                            open
+                        ))
+                        .weak(),
+                    );
+                    if !self.catalog.problems.is_empty() {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}  {} files cannot be read",
+                                ph::WARNING,
+                                self.catalog.problems.len()
+                            ))
+                            .color(theme::LATE),
+                        )
+                        .on_hover_text(self.catalog.problems.join("\n"));
+                    }
+                }
+            });
+        });
+        // Old messages go away after 8 seconds.
+        if self
+            .note
+            .as_ref()
+            .is_some_and(|n| !n.error && n.at.elapsed() > Duration::from_secs(8))
+        {
+            self.note = None;
+        }
+        if self.note.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
+        }
+    }
+
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.show_settings;
+        egui::Window::new(format!("{}  Settings", ph::GEAR))
+            .open(&mut open)
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                let mut changed = false;
+                ui.horizontal(|ui| {
+                    ui.label("Theme");
+                    changed |= ui
+                        .selectable_value(&mut self.settings.dark_mode, true, "Dark")
+                        .changed();
+                    changed |= ui
+                        .selectable_value(&mut self.settings.dark_mode, false, "Light")
+                        .changed();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Text size");
+                    changed |= ui
+                        .add(
+                            egui::Slider::new(&mut self.settings.text_scale, 0.75..=2.0)
+                                .step_by(0.05),
+                        )
+                        .changed();
+                });
+                if changed {
+                    settings::save(&self.settings);
+                }
+                ui.separator();
+                ui.label(RichText::new("Job server").strong());
+                match &self.server {
+                    Some(s) => {
+                        ui.label(s.root().display().to_string());
+                        ui.label(format!("This computer: {}", s.computer()));
+                        let disconnect = ui
+                            .button(format!("{}  Use Another Job Server…", ph::HARD_DRIVES))
+                            .clicked();
+                        let root = s.root().to_path_buf();
+                        if ui
+                            .button(format!("{}  Open the Server Folder", ph::FOLDER_OPEN))
+                            .clicked()
+                        {
+                            self.open_folder(root);
+                        }
+                        if disconnect {
+                            self.disconnect();
+                        }
+                    }
+                    None => {
+                        ui.label("No job server is selected.");
+                    }
+                }
+            });
+        self.show_settings = open;
+    }
+}
+
+impl eframe::App for UjiApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        theme::apply(&ctx, self.settings.dark_mode, self.settings.text_scale);
+        self.receive();
+        // Save the open changes before the window closes.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.save_drafts() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        self.shortcuts(&ctx);
+
+        egui::Panel::top("top_bar")
+            .frame(
+                egui::Frame::side_top_panel(ui.style())
+                    .inner_margin(egui::Margin::symmetric(10, 6)),
+            )
+            .show(ui, |ui| self.top_bar(ui));
+        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        if self.server.is_none() {
+            egui::CentralPanel::default_margins().show(ui, |ui| crate::setup::show(ui, self));
+        } else {
+            match self.tab {
+                Tab::Jobs => crate::jobs::show(ui, self),
+                Tab::Customers => crate::customers::show(ui, self),
+            }
+        }
+        crate::forms::show(&ctx, self);
+        if self.show_settings {
+            self.settings_window(&ctx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::App;
+    use shop_job::ServerInfo;
+
+    /// Draws some frames of the app.
+    fn frames(app: &mut UjiApp, ctx: &egui::Context, n: usize) {
+        for _ in 0..n {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let mut frame = eframe::Frame::_new_kittest();
+                app.ui(ui, &mut frame);
+            });
+            out.textures_delta.clear();
+        }
+    }
+
+    fn temp_folder(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("uji-bridge-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn every_screen_draws() {
+        let ctx = egui::Context::default();
+        let mut app = UjiApp::with_context(ctx.clone(), Settings::default());
+        // The setup screen: no folder, a missing folder, an empty folder.
+        frames(&mut app, &ctx, 2);
+        let root = temp_folder("screens");
+        app.setup.path = root.join("missing").to_string_lossy().to_string();
+        frames(&mut app, &ctx, 2);
+        app.setup.path = root.to_string_lossy().to_string();
+        frames(&mut app, &ctx, 2);
+
+        let server = JobServer::create(&root, ServerInfo::default()).unwrap();
+        app.connect(server);
+        frames(&mut app, &ctx, 2);
+        let c = app.create_customer(Customer::new("Ana Ruiz")).unwrap();
+        let mut j = Job::new(&c.id, "Team shirts");
+        j.rush = true;
+        j.due = Some(UjiApp::today());
+        let j = app.create_job(j).unwrap();
+        assert_eq!(j.number, 1001);
+        frames(&mut app, &ctx, 3);
+
+        // An edit, then a save.
+        app.job.as_mut().unwrap().job.notes = "Left chest".into();
+        app.job.as_mut().unwrap().dirty = true;
+        assert!(app.save_job());
+        assert_eq!(app.catalog.jobs[&1001].notes, "Left chest");
+        assert_eq!(app.catalog.jobs[&1001].stamp.revision, 2);
+
+        // The forms.
+        app.forms.new_job(None);
+        frames(&mut app, &ctx, 2);
+        app.forms = Default::default();
+        app.forms.new_customer(Some("Ben".into()));
+        frames(&mut app, &ctx, 2);
+        app.forms = Default::default();
+        app.forms.pick_customer(None);
+        frames(&mut app, &ctx, 2);
+        app.forms = Default::default();
+
+        // The customers tab.
+        app.go_to_customer(&c.id);
+        assert_eq!(app.tab, Tab::Customers);
+        frames(&mut app, &ctx, 2);
+        app.show_settings = true;
+        frames(&mut app, &ctx, 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_save_over_a_newer_copy_shows_the_conflict() {
+        let ctx = egui::Context::default();
+        let root = temp_folder("conflict");
+        let other = JobServer::create(&root, ServerInfo::default())
+            .unwrap()
+            .with_name("OTHER-PC");
+        let mut app = UjiApp::with_context(ctx.clone(), Settings::default());
+        app.connect(JobServer::open(&root).unwrap());
+        let c = app.create_customer(Customer::new("Ana")).unwrap();
+        let j = app.create_job(Job::new(&c.id, "Decals")).unwrap();
+        // The other computer changes the job.
+        let mut theirs = other.load_job(j.number).unwrap();
+        theirs.title = "Decals, 2 colors".into();
+        other.save_job(&theirs).unwrap();
+        // This computer changes its old copy.
+        let d = app.job.as_mut().unwrap();
+        d.job.notes = "Mine".into();
+        d.dirty = true;
+        assert!(!app.save_job());
+        assert!(app.conflict.as_deref().unwrap().contains("OTHER-PC"));
+        frames(&mut app, &ctx, 2);
+        // Opening another job is refused until the conflict is solved.
+        app.reload_open_job();
+        assert!(app.conflict.is_none());
+        assert_eq!(app.job.as_ref().unwrap().job.title, "Decals, 2 colors");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
