@@ -178,7 +178,7 @@ cargo run --release
 Tests: `cargo test` here and in `..\..\Shared\shop-job`. Lints:
 `cargo clippy --all-targets -- -D warnings`.
 
-Windows installer (needs Inno Setup 6):
+Windows installer (needs Inno Setup 6 or 7):
 
 ```bash
 powershell -ExecutionPolicy Bypass -File tools/package-windows.ps1
