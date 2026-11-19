@@ -5,10 +5,11 @@ shop suite with GinkgoCut, Katagami, SumiRIP, Hanabi and ShokujoDX. The
 plan of the suite is `SUITE.md` and the milestones are `ROADMAP.md`, at the
 root of the suite folder (two folders up).
 
-> **Status:** 0.5.0: milestones U1 (customers, jobs and the job folder),
-> U2 (quotes), U3 (files and notes) and U4 (parts and sheets), with more
-> windows, file previews, repeat items and the requests of the floor
-> programs. PayPal invoices (U5) come next.
+> **Status:** 0.6.0: milestones U1 (customers, jobs and the job folder),
+> U2 (quotes), U3 (files and notes), U4 (parts and sheets) and U5
+> (invoices and PayPal), with more windows, file previews, repeat items and
+> the requests of the floor programs. PayPal is tested against a fake
+> PayPal on the computer; try the Sandbox before Live.
 
 ## First start
 
@@ -21,7 +22,7 @@ root of the suite folder (two folders up).
 
 The job server is a plain folder: `customers\C1001.json`,
 `jobs\1001\job.json`, `jobs\1001\art\`, `jobs\1001\parts\`,
-`jobs\1001\sheets\` and `repeat\C1001\`. Back it up with the NAS backups.
+`jobs\1001\sheets\`, `invoices\1001-1.json` and `repeat\C1001\`. Back it up with the NAS backups.
 
 ## What it does (U1)
 
@@ -100,6 +101,49 @@ The job server is a plain folder: `customers\C1001.json`,
   design program saved for a part (`sheet.pdf`) opens with **Nest Sheet**.
 - **Machines** are in Shop Settings > Machines.
 
+## Invoices and PayPal (U5)
+
+- **Make Invoice** on an accepted quote (Quotes page), or **New Invoice**
+  on the Invoices page (from any quote, or empty for a sale without a
+  quote). The invoice has the lines and the total of the quote to the
+  cent: the minimum charge and the rush fee are lines, and the tax of the
+  quote stays. A draft can change (lines, tax exempt, due date, deposit,
+  message).
+- **Send with PayPal…**: PayPal emails the invoice to the customer with a
+  Pay button (card or PayPal; no account needed) and a copy to the shop.
+  The customer can pay the deposit first if the invoice allows it.
+- **Paid or not:** Uji-Bridge asks PayPal every 10 minutes while it is
+  open (**Check PayPal** asks now). The invoice shows Not paid, Partly paid
+  or Paid with each payment; the job list shows "owes $…" or "paid", and
+  the job filter has **Not paid**.
+- **Record Payment…**: cash, check or card taken in the shop. If the
+  invoice is at PayPal, the payment is recorded there too, so PayPal shows
+  it as paid.
+- **Open PDF**: the invoice to print or hand over, with what is paid, the
+  balance and a code to scan with a phone to pay (the PayPal page of the
+  invoice, or the shop's **Pay link**). **Mark Sent** if you gave a
+  printed invoice. **Copy Pay Link** for a text message.
+- **Cancel Invoice** (⋮): PayPal cancels it and tells the customer. A
+  PayPal invoice that was never sent is taken off PayPal and can change
+  again.
+
+### PayPal setup (once)
+
+1. Log in at <https://developer.paypal.com> with the shop's PayPal
+   business account. **Apps & Credentials**, **Create App** (Merchant).
+   Start in **Sandbox**: it gives test money and test buyer accounts.
+2. Uji-Bridge: Shop Settings > PayPal. Paste the **Client ID** (it is
+   saved on the job server for all computers), choose Sandbox, paste the
+   **Secret** and click **Save Secret** (Windows Credential Manager on this
+   computer only; do it on each computer that sends invoices), then **Test
+   Connection**.
+3. Send an invoice to a Sandbox buyer address, pay it at
+   <https://www.sandbox.paypal.com> as that buyer, and see it turn Paid.
+4. For real invoices: the Live app's Client ID and Secret, and **Live**.
+
+Due days (0: on receipt), the deposit and the pay link are on the same
+page.
+
 ## More windows
 
 **New Window** (top bar, or Ctrl+Shift+W) opens another Uji-Bridge window;
@@ -163,7 +207,7 @@ Keys: Ctrl+N new job, Ctrl+Shift+N new customer, Ctrl+S save (the job, the
 customer or the quote), Ctrl+F search, F5 read the server again, Ctrl+Shift+W new window.
 
 Start options: `--server <folder>`, `--job <number>` with `--parts`,
-`--quotes`, `--files` or `--notes`, and `--shop-settings` (open a job, one
+`--quotes`, `--invoices`, `--files` or `--notes`, and `--shop-settings` (open a job, one
 of its pages or Shop Settings at the start).
 
 ## Build

@@ -266,6 +266,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut UjiApp, job: u32) {
     let mut cmd_pdf = false;
     let mut cmd_send = false;
     let mut status_to: Option<QuoteStatus> = None;
+    let mut cmd_invoice = false;
+    let mut go_invoice = false;
     ui.horizontal_wrapped(|ui| {
         for (i, q) in v.list.iter().enumerate() {
             let text = RichText::new(format!("v{}  {}", q.version, q.status.name()));
@@ -283,6 +285,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut UjiApp, job: u32) {
         }
     });
     let Some(q) = v.current() else { return };
+    let (q_job, q_version) = (q.job, q.version);
     let editable = q.editable();
     let dirty = v.dirty;
     ui.horizontal_wrapped(|ui| {
@@ -369,6 +372,30 @@ pub fn show(ui: &mut egui::Ui, app: &mut UjiApp, job: u32) {
         {
             status_to = Some(QuoteStatus::Declined);
         }
+        if q.status == QuoteStatus::Accepted {
+            ui.separator();
+            let made = app
+                .catalog
+                .invoices_of(q.job)
+                .into_iter()
+                .any(|i| i.quote_version == q.version && i.cancelled_at.is_none());
+            if made {
+                if ui
+                    .button(format!("{}  See the Invoice", ph::INVOICE))
+                    .clicked()
+                {
+                    go_invoice = true;
+                }
+            } else if ui
+                .button(RichText::new(format!("{}  Make Invoice", ph::INVOICE)).strong())
+                .on_hover_text(
+                    "An invoice with the lines and the total of this quote.                      Send it with PayPal or print it.",
+                )
+                .clicked()
+            {
+                cmd_invoice = true;
+            }
+        }
     });
     if !editable {
         ui.label(
@@ -416,6 +443,14 @@ pub fn show(ui: &mut egui::Ui, app: &mut UjiApp, job: u32) {
     }
     if let Some(s) = status_to {
         set_status(app, s, None);
+    }
+    if cmd_invoice && save(app) {
+        crate::invoices::from_quote(app, q_job, q_version);
+        return;
+    }
+    if go_invoice {
+        app.job_view = crate::app::JobView::Invoices;
+        return;
     }
 
     editor(ui, app);

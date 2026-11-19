@@ -1,7 +1,7 @@
 //! The Shop Settings window: the shop, the logo, prices and tax, the price
-//! list and the email account. They are on the job server, so every
+//! list, the email account and PayPal. They are on the job server, so every
 //! computer uses the same prices. Only the email password is on each
-//! computer (Windows Credential Manager).
+//! computer (Windows Credential Manager), and so is the PayPal secret.
 
 use std::sync::mpsc::Receiver;
 
@@ -21,6 +21,7 @@ enum Page {
     PriceList,
     Machines,
     Email,
+    PayPal,
 }
 
 pub struct ShopDraft {
@@ -31,6 +32,9 @@ pub struct ShopDraft {
     test_to: String,
     test: Option<Receiver<Result<(), String>>>,
     test_result: Option<Result<(), String>>,
+    pp_secret: String,
+    pp_test: Option<Receiver<Result<(), String>>>,
+    pp_result: Option<Result<(), String>>,
 }
 
 impl ShopDraft {
@@ -44,6 +48,9 @@ impl ShopDraft {
             test_to,
             test: None,
             test_result: None,
+            pp_secret: String::new(),
+            pp_test: None,
+            pp_result: None,
         }
     }
 }
@@ -131,6 +138,13 @@ pub fn window(ctx: &egui::Context, app: &mut UjiApp) {
         d.test = None;
         d.test_result = Some(r);
     }
+    if let Some(rx) = &d.pp_test
+        && let Ok(r) = rx.try_recv()
+    {
+        d.pp_test = None;
+        d.pp_result = Some(r);
+    }
+    let mut start_pp_test = false;
     egui::Window::new(format!("{}  Shop Settings", ph::STOREFRONT))
         .open(&mut open)
         .default_width(620.0)
@@ -144,6 +158,7 @@ pub fn window(ctx: &egui::Context, app: &mut UjiApp) {
                     (Page::PriceList, "Price List"),
                     (Page::Machines, "Machines"),
                     (Page::Email, "Email"),
+                    (Page::PayPal, "PayPal"),
                 ] {
                     ui.selectable_value(&mut d.page, p, name);
                 }
@@ -408,6 +423,118 @@ pub fn window(ctx: &egui::Context, app: &mut UjiApp) {
                         None => {}
                     }
                 }
+                Page::PayPal => {
+                    ui.label(
+                        RichText::new(
+                            "Uji-Bridge makes the invoice at PayPal and PayPal emails it with a Pay button. \
+                             Set up once: log in at developer.paypal.com with the shop's PayPal business \
+                             account, Apps & Credentials, Create App (type Merchant). Copy its Client ID \
+                             here and its Secret below. Sandbox apps give test money; turn on Live with the \
+                             Live app for real invoices.",
+                        )
+                        .small(),
+                    );
+                    ui.add_space(4.0);
+                    egui::Grid::new("paypal_fields").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
+                        ui.label("Client ID");
+                        changed |= ui
+                            .add(egui::TextEdit::singleline(&mut s.paypal_client_id).desired_width(380.0))
+                            .changed();
+                        ui.end_row();
+                        ui.label("Money");
+                        ui.horizontal(|ui| {
+                            changed |= ui.radio_value(&mut s.paypal_live, false, "Sandbox (test)").changed();
+                            changed |= ui.radio_value(&mut s.paypal_live, true, "Live (real money)").changed();
+                        });
+                        ui.end_row();
+                        ui.label("Invoices are due");
+                        ui.horizontal(|ui| {
+                            changed |= ui
+                                .add(egui::DragValue::new(&mut s.invoice_due_days).range(0..=120).suffix(" days"))
+                                .changed();
+                            ui.label(
+                                RichText::new(if s.invoice_due_days == 0 { "on receipt" } else { "after sending" })
+                                    .weak(),
+                            );
+                        });
+                        ui.end_row();
+                        ui.label("Deposit");
+                        changed |= ui
+                            .checkbox(&mut s.invoice_deposit, "The customer can pay the deposit first, the rest later")
+                            .changed();
+                        ui.end_row();
+                        ui.label("Pay link");
+                        changed |= ui
+                            .add(
+                                egui::TextEdit::singleline(&mut s.pay_link)
+                                    .hint_text("https://paypal.me/yourshop (optional)")
+                                    .desired_width(380.0),
+                            )
+                            .on_hover_text(
+                                "Printed with a scan code on invoices that are not at PayPal. \
+                                 It can go on the website too.",
+                            )
+                            .changed();
+                        ui.end_row();
+                    });
+                    ui.separator();
+                    ui.label(RichText::new(format!("{}  Secret on this computer", ph::KEY)).strong());
+                    ui.label(
+                        RichText::new(
+                            "Saved in Windows Credential Manager on this computer only. Do this once on each \
+                             computer that sends invoices.",
+                        )
+                        .small(),
+                    );
+                    let saved = crate::paypal::secret(&s.paypal_client_id).is_some();
+                    ui.horizontal(|ui| {
+                        if saved {
+                            ui.label(RichText::new(format!("{}  A secret is saved.", ph::CHECK_CIRCLE)).color(theme::OK));
+                        }
+                        ui.add(
+                            egui::TextEdit::singleline(&mut d.pp_secret)
+                                .password(true)
+                                .hint_text("Secret")
+                                .desired_width(220.0),
+                        );
+                        if ui
+                            .add_enabled(
+                                !d.pp_secret.trim().is_empty() && !s.paypal_client_id.trim().is_empty(),
+                                egui::Button::new("Save Secret"),
+                            )
+                            .clicked()
+                        {
+                            d.pp_result = crate::paypal::set_secret(&s.paypal_client_id, &d.pp_secret).err().map(Err);
+                            d.pp_secret.clear();
+                        }
+                        if saved && ui.button("Remove").clicked() {
+                            crate::paypal::clear_secret(&s.paypal_client_id);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if d.pp_test.is_some() {
+                            ui.spinner();
+                            ui.label("Asking PayPal…");
+                        } else if ui
+                            .add_enabled(saved, egui::Button::new(format!("{}  Test Connection", ph::PLUGS_CONNECTED)))
+                            .clicked()
+                        {
+                            start_pp_test = true;
+                        }
+                    });
+                    match &d.pp_result {
+                        Some(Ok(())) => {
+                            ui.label(
+                                RichText::new(format!("{}  PayPal accepts the Client ID and the secret.", ph::CHECK_CIRCLE))
+                                    .color(theme::OK),
+                            );
+                        }
+                        Some(Err(e)) => {
+                            ui.label(RichText::new(format!("{}  {e}", ph::WARNING)).color(theme::LATE));
+                        }
+                        None => {}
+                    }
+                }
             });
             if changed {
                 d.dirty = true;
@@ -424,6 +551,18 @@ pub fn window(ctx: &egui::Context, app: &mut UjiApp) {
                 }
             });
         });
+    if start_pp_test {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let shop = d.s.clone();
+        let ctx2 = ctx.clone();
+        std::thread::spawn(move || {
+            let r = crate::paypal::client_for(&shop).and_then(|mut c| c.test());
+            let _ = tx.send(r);
+            ctx2.request_repaint();
+        });
+        d.pp_result = None;
+        d.pp_test = Some(rx);
+    }
     if start_test {
         let s = &d.s;
         let account = email::Account {
@@ -498,6 +637,7 @@ pub fn tests_show_every_page(app: &mut UjiApp, mut frames: impl FnMut(&mut UjiAp
         Page::PriceList,
         Page::Machines,
         Page::Email,
+        Page::PayPal,
     ] {
         if let Some(d) = &mut app.shop_draft {
             d.page = page;

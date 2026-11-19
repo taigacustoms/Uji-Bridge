@@ -27,6 +27,7 @@ pub enum JobView {
     Details,
     Parts,
     Quotes,
+    Invoices,
     Files,
     Notes,
 }
@@ -113,6 +114,13 @@ pub struct UjiApp {
     /// The requests from the floor programs.
     pub requests: Vec<shop_job::requests::FloorRequest>,
     pub requests_view: crate::requests::RequestsView,
+    /// The invoices of the open job, and their windows.
+    pub invoices: Option<crate::invoices::InvoiceView>,
+    pub invoice_dialog: Option<crate::invoices::Dialog>,
+    /// A PayPal call that is running.
+    pub paypal_work: Option<crate::invoices::Work>,
+    /// The last time PayPal was asked about unpaid invoices.
+    pub paypal_checked: Option<Instant>,
     /// The title of the window now.
     title: String,
     ctx: egui::Context,
@@ -175,6 +183,10 @@ impl UjiApp {
             file_form: None,
             requests: Vec::new(),
             requests_view: Default::default(),
+            invoices: None,
+            invoice_dialog: None,
+            paypal_work: None,
+            paypal_checked: None,
             title: String::new(),
             ctx,
         };
@@ -206,6 +218,7 @@ impl UjiApp {
         self.job_files = None;
         self.parts = None;
         self.repeat = None;
+        self.invoices = None;
         crate::shop_settings::load(self);
     }
 
@@ -224,6 +237,8 @@ impl UjiApp {
         self.repeat = None;
         self.repeat_form = None;
         self.file_form = None;
+        self.invoices = None;
+        self.invoice_dialog = None;
         self.setup = crate::setup::SetupForm::new(&self.settings.server);
     }
 
@@ -248,16 +263,33 @@ impl UjiApp {
     }
 
     fn after_save(&mut self) {
+        self.refresh_now();
+    }
+
+    /// Read the job server again now (after a save on this computer).
+    pub fn refresh_now(&self) {
         if let Some(s) = &self.sync {
             s.refresh_now();
         }
+    }
+
+    pub fn ctx(&self) -> &egui::Context {
+        &self.ctx
+    }
+
+    /// Opens a web page in the browser.
+    pub fn open_url(&mut self, url: &str) {
+        if cfg!(test) {
+            return;
+        }
+        self.ctx.open_url(egui::OpenUrl::new_tab(url));
     }
 
     // ---------- records ----------
 
     /// Opens a job in the editor (saves the open one first).
     pub fn open_job(&mut self, number: u32) {
-        if !crate::quotes::save(self) {
+        if !crate::quotes::save(self) || !crate::invoices::save(self) {
             return;
         }
         if self.job.as_ref().is_some_and(|d| d.job.number == number) {
@@ -355,7 +387,7 @@ impl UjiApp {
     }
 
     pub fn save_drafts(&mut self) -> bool {
-        let q = crate::quotes::save(self);
+        let q = crate::quotes::save(self) && crate::invoices::save(self);
         let a = self.save_job() && q;
         let b = self.save_customer();
         a && b
@@ -852,6 +884,9 @@ impl eframe::App for UjiApp {
         let ctx = ui.ctx().clone();
         theme::apply(&ctx, self.settings.dark_mode, self.settings.text_scale);
         self.receive();
+        if self.server.is_some() {
+            crate::invoices::poll(self);
+        }
         // Save the open changes before the window closes.
         if ctx.input(|i| i.viewport().close_requested()) && !self.save_drafts() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -960,6 +995,7 @@ impl eframe::App for UjiApp {
         }
         crate::forms::show(&ctx, self);
         crate::quotes::send_window(&ctx, self);
+        crate::invoices::window(&ctx, self);
         crate::shop_settings::window(&ctx, self);
         crate::repeat::window(&ctx, self);
         crate::job_files::window(&ctx, self);

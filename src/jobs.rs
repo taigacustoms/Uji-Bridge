@@ -76,6 +76,14 @@ fn job_list(ui: &mut egui::Ui, app: &mut UjiApp) {
                     ));
                 }
                 top.push(Span::plain(app.catalog.customer_name(&j.customer)));
+                match app.catalog.job_money(j.number) {
+                    Some((_, owed)) if owed > 0.0 => top.push(Span::colored(
+                        format!("owes {}", shop_job::quote::money(owed)),
+                        crate::requests::ORANGE,
+                    )),
+                    Some(_) => top.push(Span::colored(format!("{} paid", ph::CHECK), theme::OK)),
+                    None => {}
+                }
                 let top_right = j.due.map(|d| {
                     let text = format!("{}  {}", ph::CALENDAR, date_text(d, today));
                     if late {
@@ -287,6 +295,22 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
             JobView::Quotes,
             RichText::new(quotes).size(15.0),
         );
+        let ni = app.catalog.invoices_of(number).len();
+        let money_due = app.catalog.job_money(number);
+        let invoices = if ni > 0 {
+            format!("{}  Invoices ({ni})", ph::INVOICE)
+        } else {
+            format!("{}  Invoices", ph::INVOICE)
+        };
+        let mut text = RichText::new(invoices).size(15.0);
+        if let Some((_, owed)) = money_due {
+            text = text.color(if owed > 0.0 {
+                crate::requests::ORANGE
+            } else {
+                theme::OK
+            });
+        }
+        ui.selectable_value(&mut app.job_view, JobView::Invoices, text);
         let (nf, nn) = file_counts.unwrap_or((0, 0));
         let files = if nf > 0 {
             format!("{}  Files ({nf})", ph::FOLDER)
@@ -507,6 +531,9 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
     }
     if view == JobView::Quotes && app.job.is_some() {
         crate::quotes::show(ui, app, number);
+    }
+    if view == JobView::Invoices && app.job.is_some() {
+        crate::invoices::show(ui, app, number);
     }
     if view == JobView::Files && app.job.is_some() {
         crate::job_files::files_page(ui, app, number);

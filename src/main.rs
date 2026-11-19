@@ -9,10 +9,13 @@ mod app;
 mod customers;
 mod email;
 mod forms;
+mod invoice_pdf;
+mod invoices;
 mod job_files;
 mod jobs;
 mod list;
 mod parts;
+mod paypal;
 mod pdf;
 mod preview;
 mod quote_pdf;
@@ -26,6 +29,8 @@ mod shop_settings;
 mod sync;
 #[cfg(test)]
 mod tests_u4;
+#[cfg(test)]
+mod tests_u5;
 mod theme;
 
 use eframe::egui;
@@ -35,7 +40,7 @@ const USAGE: &str =
 
   --server <folder>  use this job server folder (for this start only)
   --job <number>     open this job
-  --parts, --quotes, --files, --notes
+  --parts, --quotes, --invoices, --files, --notes
                      open that page of the job
   --shop-settings    open the Shop Settings window
   --version          write the version and stop
@@ -66,6 +71,8 @@ fn main() -> eframe::Result {
             Some(app::JobView::Parts)
         } else if args.iter().any(|a| a == "--quotes") {
             Some(app::JobView::Quotes)
+        } else if args.iter().any(|a| a == "--invoices") {
+            Some(app::JobView::Invoices)
         } else if args.iter().any(|a| a == "--files") {
             Some(app::JobView::Files)
         } else if args.iter().any(|a| a == "--notes") {
