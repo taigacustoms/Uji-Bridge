@@ -5,7 +5,7 @@ shop suite with GinkgoCut, Katagami, SumiRIP, Hanabi and ShokujoDX. The
 plan of the suite is `SUITE.md` and the milestones are `ROADMAP.md`, at the
 root of the suite folder (two folders up).
 
-> **Status:** 0.6.0: milestones U1 (customers, jobs and the job folder),
+> **Status:** 0.6.1: milestones U1 (customers, jobs and the job folder),
 > U2 (quotes), U3 (files and notes), U4 (parts and sheets) and U5
 > (invoices and PayPal), with more windows, file previews, repeat items and
 > the requests of the floor programs. PayPal is tested against a fake
@@ -87,9 +87,10 @@ The job server is a plain folder: `customers\C1001.json`,
   example `1042-01`.
 - **Send to GinkgoCut** (or the program of the part): saves the job, makes
   the part folder `jobs\<n>\parts\01-vinyl\` with `part.json` (the job
-  details for the program) and a copy of the art, and opens the program
-  with the art. If the program is not installed on this computer, the
-  folder opens.
+  details for the program) and a copy of the art, and opens the program.
+  GinkgoCut opens the whole part (its saved design, or all its art with the
+  job details); the other programs open with the art. If the program is
+  not installed on this computer, the folder opens.
 - **Status:** Waiting, In production, Done or Problem, with who and when.
   The floor programs set it (`status.json` in the part folder); you can set
   it here too.
@@ -98,7 +99,8 @@ The job server is a plain folder: `customers\C1001.json`,
   boxes) or **4×6 Labels** (black only, for the Nelko thermal printer).
   All parts, or the parts of one machine. The PDF is saved in
   `jobs\<n>\sheets\` and opens; print it from there. A nest sheet that a
-  design program saved for a part (`sheet.pdf`) opens with **Nest Sheet**.
+  design program saved for a part (`sheet.pdf`, GinkgoCut **Save to Job**)
+  opens with **Nest Sheet**, its 4 × 6 label with **4×6 Label**.
 - **Machines** are in Shop Settings > Machines.
 
 ## Invoices and PayPal (U5)

@@ -122,14 +122,23 @@ pub fn send(app: &mut UjiApp, number: u32) {
             match program.and_then(program_exe) {
                 Some(exe) => {
                     let mut cmd = std::process::Command::new(&exe);
-                    if let Some(a) = &first_art {
+                    // GinkgoCut opens the part itself (part.json): its
+                    // saved design or all its art, with the job details.
+                    let whole_part = program == Some("GinkgoCut");
+                    if whole_part {
+                        cmd.arg(&ticket);
+                    } else if let Some(a) = &first_art {
                         cmd.arg(a);
                     }
                     match cmd.spawn() {
-                        Ok(_) => app.info(format!(
-                            "Part {number:02} is sent. {} opens with its art.",
-                            program.unwrap_or_default()
-                        )),
+                        Ok(_) => app.info(if whole_part {
+                            format!("Part {number:02} is sent. GinkgoCut opens the part.")
+                        } else {
+                            format!(
+                                "Part {number:02} is sent. {} opens with its art.",
+                                program.unwrap_or_default()
+                            )
+                        }),
                         Err(e) => app.error(format!("{}: {e}", exe.display())),
                     }
                 }
@@ -403,13 +412,23 @@ pub fn page(ui: &mut egui::Ui, app: &mut UjiApp, job: u32) {
                             {
                                 cmds.push(Cmd::Remove(n));
                             }
-                            if let Some(s) = view.sheets.get(&n)
-                                && ui
+                            if let Some(s) = view.sheets.get(&n) {
+                                if ui
                                     .small_button(format!("{}  Nest Sheet", ph::FILE_PDF))
-                                    .on_hover_text("The nest sheet that the design program saved.")
+                                    .on_hover_text("The sheet (Letter) that the design program saved with Save to Job.")
                                     .clicked()
-                            {
-                                cmds.push(Cmd::NestSheet(s.clone()));
+                                {
+                                    cmds.push(Cmd::NestSheet(s.clone()));
+                                }
+                                let label = s.with_file_name("sheet-4x6.pdf");
+                                if label.is_file()
+                                    && ui
+                                        .small_button(format!("{}  4×6 Label", ph::TAG))
+                                        .on_hover_text("The 4 × 6 label for the thermal printer that the design program saved.")
+                                        .clicked()
+                                {
+                                    cmds.push(Cmd::NestSheet(label));
+                                }
                             }
                             if ui.small_button(ph::FOLDER_OPEN).on_hover_text("Open the folder of the part.").clicked() {
                                 cmds.push(Cmd::Folder(n));
