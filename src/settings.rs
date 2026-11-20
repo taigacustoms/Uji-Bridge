@@ -14,6 +14,10 @@ pub struct Settings {
     pub text_scale: f32,
     /// The tab that was open last: "jobs" or "customers".
     pub tab: String,
+    /// The printer for Letter sheets (empty: the default printer).
+    pub printer_letter: String,
+    /// The printer for 4 × 6 labels (the thermal printer).
+    pub printer_label: String,
 }
 
 impl Default for Settings {
@@ -23,6 +27,8 @@ impl Default for Settings {
             dark_mode: true,
             text_scale: 1.0,
             tab: "jobs".into(),
+            printer_letter: String::new(),
+            printer_label: String::new(),
         }
     }
 }

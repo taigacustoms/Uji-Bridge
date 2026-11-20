@@ -1,7 +1,7 @@
 [package]
 name = "uji-bridge"
 description = "Uji-Bridge: jobs, customers and quotes of the print shop suite."
-version = "0.6.3"
+version = "0.6.5"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
@@ -34,6 +34,13 @@ keyring = { version = "3", features = ["windows-native"] }
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 # The "scan to pay" code on printed invoices.
 qrcode = { version = "0.14", default-features = false }
+# The preview of job sheets and labels (PDF pages drawn in pure Rust, with
+# the standard PDF fonts built in).
+hayro = { version = "0.9", features = ["embed-fonts"] }
+
+[target.'cfg(windows)'.dependencies]
+# The list of the printers of this computer (the Print row of the preview).
+printers = "2.3"
 
 [build-dependencies]
 winresource = "0.1"

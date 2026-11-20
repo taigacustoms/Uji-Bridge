@@ -121,6 +121,8 @@ pub struct UjiApp {
     pub paypal_work: Option<crate::invoices::Work>,
     /// The last time PayPal was asked about unpaid invoices.
     pub paypal_checked: Option<Instant>,
+    /// The sheet window: a job sheet or label with Print (`sheet_view`).
+    pub sheet: Option<crate::sheet_view::SheetView>,
     /// The title of the window now.
     title: String,
     ctx: egui::Context,
@@ -187,6 +189,7 @@ impl UjiApp {
             invoice_dialog: None,
             paypal_work: None,
             paypal_checked: None,
+            sheet: None,
             title: String::new(),
             ctx,
         };
@@ -603,11 +606,14 @@ impl UjiApp {
             }
             crate::requests::load(self);
             // The open records: take the new copy if this computer has no
-            // changes in them.
+            // changes in them, and the copy is not older than the open one
+            // (a catalog read just before a save on this computer can come
+            // after the save: it must not put the old record back).
             if let Some(d) = &mut self.job
                 && !d.dirty
                 && let Some(j) = self.catalog.jobs.get(&d.job.number)
                 && *j != d.job
+                && j.stamp.revision >= d.job.stamp.revision
             {
                 *d = JobDraft::new(j.clone());
             }
@@ -615,6 +621,7 @@ impl UjiApp {
                 && !d.dirty
                 && let Some(c) = self.catalog.customers.get(&d.customer.id)
                 && *c != d.customer
+                && c.stamp.revision >= d.customer.stamp.revision
             {
                 d.customer = c.clone();
             }
@@ -1000,6 +1007,7 @@ impl eframe::App for UjiApp {
         crate::repeat::window(&ctx, self);
         crate::job_files::window(&ctx, self);
         crate::requests::window(&ctx, self);
+        crate::sheet_view::window(&ctx, self);
         if self.show_settings {
             self.settings_window(&ctx);
         }

@@ -249,7 +249,8 @@ pub fn make_sheets(app: &mut UjiApp, size: SheetSize, machine: Option<&str>) -> 
         machine.unwrap_or("all machines"),
         size.name()
     ));
-    app.open_folder(path.clone());
+    // In the sheet window of Uji-Bridge, with Print (no PDF program).
+    crate::sheet_view::show(app, path.clone());
     Some(path)
 }
 
@@ -611,7 +612,7 @@ pub fn page(ui: &mut egui::Ui, app: &mut UjiApp, job: u32) {
                     app.open_folder(f);
                 }
             }
-            Cmd::NestSheet(p) => app.open_folder(p),
+            Cmd::NestSheet(p) => crate::sheet_view::show(app, p),
             Cmd::Sheets(size) => {
                 make_sheets(app, size, machine.as_deref());
             }

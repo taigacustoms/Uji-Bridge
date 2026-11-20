@@ -25,6 +25,7 @@ mod requests;
 mod settings;
 mod setup;
 mod sheet_pdf;
+mod sheet_view;
 mod shop_settings;
 mod sync;
 #[cfg(test)]

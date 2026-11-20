@@ -84,6 +84,15 @@ fn parts_sheets_and_the_floor_status() {
         crate::parts::make_sheets(&mut app, crate::sheet_pdf::SheetSize::Letter, None).unwrap();
     let text = String::from_utf8_lossy(&std::fs::read(&all).unwrap()).to_string();
     assert!(text.contains("/Count 2") && text.contains("/Subtype /Image"));
+    // The sheets open in the sheet window of Uji-Bridge (no PDF program),
+    // and the window draws.
+    {
+        let v = app.sheet.as_ref().expect("the sheet window is open");
+        assert_eq!(v.path, all);
+        assert_eq!(v.paper, crate::sheet_view::Paper::Letter);
+    }
+    frames(&mut app, &ctx, 3);
+    assert!(app.sheet.is_some());
     let one = crate::parts::make_sheets(
         &mut app,
         crate::sheet_pdf::SheetSize::Label4x6,
@@ -96,6 +105,11 @@ fn parts_sheets_and_the_floor_status() {
     );
     let text = String::from_utf8_lossy(&std::fs::read(&one).unwrap()).to_string();
     assert!(text.contains("/Count 1"));
+    assert_eq!(
+        app.sheet.as_ref().map(|v| v.paper),
+        Some(crate::sheet_view::Paper::Label)
+    );
+    frames(&mut app, &ctx, 3);
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&src);
 }
