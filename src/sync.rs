@@ -3,7 +3,10 @@
 //!
 //! The thread reads the change stamp of the server every 2 seconds. When it
 //! changes (another computer saved something), or each 30 seconds, it reads
-//! the changed records and sends the new catalog to the window.
+//! the changed records. It sends the catalog to the window when a record
+//! changed, and also each time the stamp moved: a part status, a floor
+//! request or a quote is no record of the catalog, but the window shows
+//! them and reads them again when the catalog comes.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -62,10 +65,12 @@ fn run(server: JobServer, ctx: egui::Context, wake: Receiver<()>, tx: Sender<Msg
         if reachable {
             let now_token = server.change_token();
             let due = last_full.is_none_or(|t| t.elapsed() >= FULL);
-            if forced || due || now_token != token {
+            let moved = now_token != token;
+            if forced || due || moved {
                 token = now_token;
                 last_full = Some(Instant::now());
-                if catalog.refresh(&server) {
+                // Not `moved || refresh`: the catalog must be read in any case.
+                if catalog.refresh(&server) | moved {
                     if tx.send(Msg::Catalog(Box::new(catalog.clone()))).is_err() {
                         return;
                     }
@@ -84,5 +89,66 @@ fn run(server: JobServer, ctx: egui::Context, wake: Receiver<()>, tx: Sender<Msg
             // The window closed.
             Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shop_job::{Job, Part, PartState, ServerInfo, WorkType};
+
+    fn next_catalog(rx: &Receiver<Msg>, wait: Duration) -> bool {
+        let end = Instant::now() + wait;
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            match rx.recv_timeout(left) {
+                Ok(Msg::Catalog(_)) => return true,
+                Ok(Msg::Online(_)) => {}
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
+    /// At the shop the vinyl computer marked a part Done, and Uji-Bridge
+    /// went on showing "In production": a part status is no record of the
+    /// catalog, so the window was not told. Now a moved stamp tells it.
+    #[test]
+    fn a_status_from_the_floor_reaches_the_window() {
+        let root = std::env::temp_dir().join(format!(
+            "uji-sync-status-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        let office = JobServer::create(&root, ServerInfo::default())
+            .unwrap()
+            .with_name("DESIGN-1");
+        let job = office
+            .new_job(Job {
+                parts: vec![Part {
+                    number: 1,
+                    work: WorkType::Vinyl,
+                    quantity: 1,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+            .unwrap();
+        let sync = Sync::start(office.clone(), egui::Context::default());
+        assert!(
+            next_catalog(&sync.rx, Duration::from_secs(10)),
+            "the first catalog"
+        );
+
+        // The vinyl computer: only the status of the part changes.
+        let floor = JobServer::open(&root).unwrap().with_name("VINYL-PC");
+        floor
+            .set_part_status(job.number, &job.parts[0], PartState::Done, "")
+            .unwrap();
+        assert!(
+            next_catalog(&sync.rx, Duration::from_secs(6)),
+            "the window hears of the new status"
+        );
+        drop(sync);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
