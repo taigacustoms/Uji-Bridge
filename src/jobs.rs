@@ -269,7 +269,7 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
         .filter(|v| v.job == number)
         .map(|v| v.list.len());
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.selectable_value(
             &mut app.job_view,
             JobView::Details,
@@ -285,6 +285,17 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
             &mut app.job_view,
             JobView::Parts,
             RichText::new(parts).size(15.0),
+        );
+        let nm = d.job.mockups.len();
+        let mockups = if nm > 0 {
+            format!("{}  Mockups ({nm})", ph::T_SHIRT)
+        } else {
+            format!("{}  Mockups", ph::T_SHIRT)
+        };
+        ui.selectable_value(
+            &mut app.job_view,
+            JobView::Mockups,
+            RichText::new(mockups).size(15.0),
         );
         let quotes = match quote_count {
             Some(n) if n > 0 => format!("{}  Quotes ({n})", ph::RECEIPT),
@@ -528,6 +539,9 @@ fn editor(ui: &mut egui::Ui, app: &mut UjiApp) {
     }
     if view == JobView::Parts && app.job.is_some() {
         crate::parts::page(ui, app, number);
+    }
+    if view == JobView::Mockups && app.job.is_some() {
+        crate::mockups::page(ui, app, number);
     }
     if view == JobView::Quotes && app.job.is_some() {
         crate::quotes::show(ui, app, number);

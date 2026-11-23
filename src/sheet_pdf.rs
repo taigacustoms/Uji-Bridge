@@ -51,6 +51,20 @@ pub struct SheetPart<'a> {
     pub picture: Option<image::RgbaImage>,
     /// The nest sheet of the design program, if it made one.
     pub nest_sheet: Option<PathBuf>,
+    /// A mockup with art of this part (Letter only): it shows where the
+    /// art goes, in place of the picture of the art.
+    pub mockup: Option<SheetMockup>,
+}
+
+/// A mockup on the job sheet of a part.
+pub struct SheetMockup {
+    pub name: String,
+    /// The front and the back next to each other.
+    pub picture: image::RgbaImage,
+    /// The sides and the middle of each (0 to 1 of the width).
+    pub sides: Vec<(shop_job::mockup::Side, f32)>,
+    /// The size and place of each piece of art of the part.
+    pub lines: Vec<String>,
 }
 
 pub struct SheetDoc<'a> {
@@ -128,7 +142,12 @@ pub fn build(d: &SheetDoc, size: SheetSize) -> Vec<u8> {
     for (i, sp) in d.parts.iter().enumerate() {
         let page = match size {
             SheetSize::Letter => {
-                let pic = sp.picture.as_ref().map(|img| {
+                let shown = sp
+                    .mockup
+                    .as_ref()
+                    .map(|m| &m.picture)
+                    .or(sp.picture.as_ref());
+                let pic = shown.map(|img| {
                     images.push(picture_image(img));
                     (images.len() - 1, img.width(), img.height())
                 });
@@ -250,9 +269,11 @@ fn letter_page(
     block(&mut p, &mut y, "Notes for this part", &part.notes, 6);
     block(&mut p, &mut y, "Job instructions", &job.notes, 10);
 
-    // The art: a picture and the file names.
+    // The art: a picture and the file names, or the mockup.
     let footer_top = 279.4 - 34.0;
-    if !part.art.is_empty() || picture.is_some() {
+    if let Some(m) = &sp.mockup {
+        mockup_block(&mut p, &mut y, m, picture, footer_top);
+    } else if !part.art.is_empty() || picture.is_some() {
         p.rect(L, y, R - L, 6.0, Some(LIGHT), None);
         p.text(L + 2.0, y + 4.3, 9.0, true, DARK, "Art");
         y += 9.0;
@@ -329,6 +350,90 @@ fn letter_page(
     );
     p.text_right(R, fy, 8.0, false, GRAY, d.shop.shop_name.trim());
     p
+}
+
+/// The mockup of a part: the front and the back across the page, then
+/// where each piece of art goes.
+fn mockup_block(
+    p: &mut Page,
+    y: &mut f64,
+    m: &SheetMockup,
+    picture: Option<(usize, u32, u32)>,
+    footer_top: f64,
+) {
+    const L: f64 = 14.0;
+    const R: f64 = 215.9 - 14.0;
+    p.rect(L, *y, R - L, 6.0, Some(LIGHT), None);
+    p.text_fit(
+        L + 2.0,
+        *y + 4.3,
+        9.0,
+        true,
+        DARK,
+        &format!("Mockup: {}", m.name),
+        R - L - 4.0,
+    );
+    *y += 8.0;
+    // The lines under the picture: at most 5, two rows each.
+    let lines: Vec<Vec<String>> = m
+        .lines
+        .iter()
+        .take(5)
+        .map(|l| {
+            wrap(l, 9.5, false, R - L - 4.0)
+                .into_iter()
+                .take(2)
+                .collect()
+        })
+        .collect();
+    let text_h: f64 = lines
+        .iter()
+        .map(|l| l.len() as f64 * 4.4 + 1.0)
+        .sum::<f64>()
+        + 8.0;
+    if let Some((index, w, h)) = picture {
+        let max_w = R - L - 4.0;
+        let max_h = (footer_top - *y - text_h - 8.0).clamp(30.0, 110.0);
+        let aspect = f64::from(h) / f64::from(w).max(1.0);
+        let (mut pw, mut ph) = (max_w, max_w * aspect);
+        if ph > max_h {
+            ph = max_h;
+            pw = ph / aspect;
+        }
+        let x = L + (R - L - pw) / 2.0;
+        p.image(index, x, *y, pw, ph);
+        *y += ph + 4.5;
+        for (side, middle) in &m.sides {
+            let label = side.name().to_uppercase();
+            let lw = pdf::text_width(&label, 9.0, true);
+            p.text(
+                x + pw * f64::from(*middle) - lw / 2.0,
+                *y,
+                9.0,
+                true,
+                DARK,
+                &label,
+            );
+        }
+        *y += 6.0;
+    }
+    for l in lines {
+        for (i, row) in l.iter().enumerate() {
+            if *y > footer_top - 2.0 {
+                return;
+            }
+            p.text(
+                L + 2.0 + if i > 0 { 4.0 } else { 0.0 },
+                *y,
+                9.5,
+                false,
+                BLACK,
+                row,
+            );
+            *y += 4.4;
+        }
+        *y += 1.0;
+    }
 }
 
 fn label_page(d: &SheetDoc, sp: &SheetPart, n: usize, total: usize) -> Page {
@@ -437,6 +542,7 @@ mod tests {
                     image::Rgba([200, 0, 0, 255]),
                 )),
                 nest_sheet: None,
+                mockup: None,
             })
             .collect()
     }
@@ -475,6 +581,25 @@ mod tests {
                 assert!(text.contains("/Subtype /Image"));
             }
         }
+        // A part with a mockup shows it in place of its art picture.
+        let mut parts = doc_parts(&job.parts);
+        parts[1].mockup = Some(SheetMockup {
+            name: "Black tee".into(),
+            picture: image::RgbaImage::from_pixel(300, 120, image::Rgba([30, 30, 34, 255])),
+            sides: vec![
+                (shop_job::mockup::Side::Front, 0.25),
+                (shop_job::mockup::Side::Back, 0.75),
+            ],
+            lines: vec![
+                "Front: logo.png (Part 02), 3.5 × 2 in, top 2.5 in below the collar".into(),
+            ],
+        });
+        let d2 = SheetDoc { parts, ..d };
+        let pdf = build(&d2, SheetSize::Letter);
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("(Mockup: Black tee)"));
+        assert!(text.contains("(FRONT)") && text.contains("(BACK)"));
+
         // The barcode is wide enough to scan and fits on the label.
         let module = 3.0 * 25.4 / 203.0;
         let w = barcode_width("1042-01", module);

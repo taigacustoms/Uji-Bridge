@@ -195,6 +195,7 @@ pub fn make_sheets(app: &mut UjiApp, size: SheetSize, machine: Option<&str>) -> 
         return None;
     }
     let art = server.files_folder(job.number);
+    let mut cache = crate::mockup_render::ArtCache::new();
     let sheet_parts: Vec<SheetPart> = parts
         .iter()
         .map(|p| SheetPart {
@@ -207,6 +208,11 @@ pub fn make_sheets(app: &mut UjiApp, size: SheetSize, machine: Option<&str>) -> 
                 None
             },
             nest_sheet: server.part_sheet(job.number, p),
+            mockup: if size == SheetSize::Letter {
+                sheet_mockup(&job, p.number, &art, &mut cache)
+            } else {
+                None
+            },
         })
         .collect();
     let customer = app.catalog.customer(&job.customer).cloned();
@@ -252,6 +258,23 @@ pub fn make_sheets(app: &mut UjiApp, size: SheetSize, machine: Option<&str>) -> 
     // In the sheet window of Uji-Bridge, with Print (no PDF program).
     crate::sheet_view::show(app, path.clone());
     Some(path)
+}
+
+/// The first mockup of the job with art of part `number`, for its sheet.
+fn sheet_mockup(
+    job: &shop_job::Job,
+    number: u32,
+    art: &std::path::Path,
+    cache: &mut crate::mockup_render::ArtCache,
+) -> Option<sheet_pdf::SheetMockup> {
+    let m = job.mockups.iter().find(|m| m.shows_part(number))?;
+    let (picture, sides) = crate::mockup_render::both_sides(m, art, cache, 30.0)?;
+    Some(sheet_pdf::SheetMockup {
+        name: m.name.clone(),
+        picture,
+        sides,
+        lines: crate::mockup_render::lines(m, art, cache, Some(number)),
+    })
 }
 
 enum Cmd {

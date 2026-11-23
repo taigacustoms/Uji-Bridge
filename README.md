@@ -5,10 +5,10 @@ shop suite with GinkgoCut, Katagami, SumiRIP, Hanabi and ShokujoDX. The
 plan of the suite is `SUITE.md` and the milestones are `ROADMAP.md`, at the
 root of the suite folder (two folders up).
 
-> **Status:** 0.6.1: milestones U1 (customers, jobs and the job folder),
+> **Status:** 0.7.0: milestones U1 (customers, jobs and the job folder),
 > U2 (quotes), U3 (files and notes), U4 (parts and sheets) and U5
-> (invoices and PayPal), with more windows, file previews, repeat items and
-> the requests of the floor programs. PayPal is tested against a fake
+> (invoices and PayPal), with mockups, more windows, file previews, repeat
+> items and the requests of the floor programs. PayPal is tested against a fake
 > PayPal on the computer; try the Sandbox before Live.
 
 ## First start
@@ -22,7 +22,7 @@ root of the suite folder (two folders up).
 
 The job server is a plain folder: `customers\C1001.json`,
 `jobs\1001\job.json`, `jobs\1001\art\`, `jobs\1001\parts\`,
-`jobs\1001\sheets\`, `invoices\1001-1.json` and `repeat\C1001\`. Back it up with the NAS backups.
+`jobs\1001\sheets\`, `jobs\1001\mockups\`, `invoices\1001-1.json` and `repeat\C1001\`. Back it up with the NAS backups.
 
 ## What it does (U1)
 
@@ -102,6 +102,38 @@ The job server is a plain folder: `customers\C1001.json`,
   design program saved for a part (`sheet.pdf`, GinkgoCut **Save to Job**)
   opens with **Nest Sheet**, its 4 × 6 label with **4×6 Label**.
 - **Machines** are in Shop Settings > Machines.
+
+## Mockups
+
+The **Mockups** page of a job shows the product with the art where it
+goes, on the front and the back. It is for the customer (to approve) and
+for the floor (where to press or sew it).
+
+- **Add Mockup:** a T-Shirt, a Long Sleeve, a Hoodie, a Cap, or a
+  **Photo of the Product** (your own photos of the front and the back, from
+  the files of the job; give the width of the product in the photo). A job
+  can have many mockups (Copy makes one for another color).
+- **Color:** the usual blank colors (white, black, heather gray, navy,
+  royal, red, maroon, gold…) or any color.
+- **Add Art** (above the front or the back) puts a picture or an SVG of the
+  job at the usual place: Full Front, Full Back, a cap's front. Drag the
+  art to move it (it snaps to the center line); drag its corner to size it.
+  Or type the width and the place in inches. The buttons Left Chest, Right
+  Chest, Full Front, Upper Back… set the usual size and place. Delete
+  removes the selected art.
+- The place is measured as the floor measures it: the top of the art below
+  the collar (on a cap: above the bill) and the center from the middle,
+  with the wearer's left and right.
+- Each piece of art can belong to a **part**. The Letter job sheet of that
+  part shows the mockup (front and back) with the size and place of its
+  art, in place of the picture of the art.
+- **Mockup Sheet** makes one Letter page for each mockup (front, back, the
+  size and place of each piece of art, and a line for the customer's
+  approval) in `jobs\<n>\mockups\`, and shows it in the sheet window to
+  print.
+- The mockups are part of the job record: save the job. Reorders (repeat
+  items) keep them. An older Uji-Bridge drops the mockups when it saves
+  the job, so install this version on every computer.
 
 ## Invoices and PayPal (U5)
 

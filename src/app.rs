@@ -26,6 +26,7 @@ pub struct Start {
 pub enum JobView {
     Details,
     Parts,
+    Mockups,
     Quotes,
     Invoices,
     Files,
@@ -107,6 +108,8 @@ pub struct UjiApp {
     pub shop_draft: Option<crate::shop_settings::ShopDraft>,
     /// The floor status and sheets of the parts of the open job.
     pub parts: Option<crate::parts::PartsView>,
+    /// The Mockups page of the open job.
+    pub mockups: Option<crate::mockups::MockupView>,
     /// The repeat items of the open customer.
     pub repeat: Option<crate::repeat::RepeatView>,
     pub repeat_form: Option<crate::repeat::RepeatForm>,
@@ -180,6 +183,7 @@ impl UjiApp {
             send: None,
             shop_draft: None,
             parts: None,
+            mockups: None,
             repeat: None,
             repeat_form: None,
             file_form: None,
